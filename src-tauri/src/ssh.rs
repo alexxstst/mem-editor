@@ -6,8 +6,8 @@ use std::thread;
 use std::time::Duration;
 use wait_timeout::ChildExt;
 
-const SCRIPT: &[u8] = include_bytes!("remote.py");
-const OUTPUT_LIMIT: u64 = 80 * 1024 * 1024;
+pub(crate) const SCRIPT: &[u8] = include_bytes!("remote.py");
+pub(crate) const OUTPUT_LIMIT: u64 = 80 * 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
 pub struct Machine {
@@ -16,9 +16,9 @@ pub struct Machine {
 }
 
 #[derive(Deserialize)]
-struct Reply<T> {
-    result: Option<T>,
-    error: Option<String>,
+pub(crate) struct Reply<T> {
+    pub result: Option<T>,
+    pub error: Option<String>,
 }
 
 impl Machine {

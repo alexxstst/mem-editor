@@ -21,3 +21,5 @@ export const Remote: Story = {
   args: { machine: { host: 'dev@atlas.local' }, theme: 'dark', filter: 'Grok' },
 }
 export const Empty: Story = { name: 'Нет записей', args: { library: { docs: [], warnings: [], stores: [] } } }
+export const Claude: Story = { name: 'Заметки Claude Code', args: { filter: 'Claude' } }
+export const Dependencies: Story = { name: 'Зависимости', args: { dialog: 'dependencies' } }

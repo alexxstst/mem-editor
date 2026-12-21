@@ -14,6 +14,7 @@ ROOTS = {
     "memories": CODEX / "memories",
     "memories_v2": CODEX / "memories_v2",
     "memory-v2": HOME / ".grok/memory-v2",
+    "claude": Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude"),
 }
 LIMIT = 4 * 1024 * 1024
 CONFLICT = "Файл изменился на диске. Скопируйте свой черновик и обновите список."
@@ -26,6 +27,11 @@ def allowed(store, path, create=False):
     if any(not p or p.startswith(".") or p.endswith((" ", "."))
            or any(c in '\\:*?"<>|' or ord(c) < 32 for c in p) for p in parts):
         return False
+    if store == "claude":
+        if path == "CLAUDE.md":
+            return not create
+        return (len(parts) >= 4 and parts[0] == "projects" and parts[2] == "memory"
+                and (not create or (len(parts) == 4 and parts[3].lower() != "memory.md")))
     if store == "memory-v2":
         if parts[0] == "global":
             tail = parts[1:]
@@ -84,6 +90,14 @@ def load():
         for folder, dirs, files in os.walk(root, onerror=lambda e: warnings.append(str(e))):
             depth = len(Path(folder).relative_to(root).parts)
             dirs[:] = [d for d in dirs if not d.startswith(".") and depth < 13]
+            if store == "claude":
+                if depth == 0:
+                    dirs[:] = [d for d in dirs if d == "projects"]
+                    files = [f for f in files if f == "CLAUDE.md"]
+                elif depth < 3:
+                    if depth == 2:
+                        dirs[:] = [d for d in dirs if d == "memory"]
+                    continue
             for name in files:
                 path = Path(folder) / name
                 rel = path.relative_to(root).as_posix()
@@ -121,7 +135,7 @@ def save(change):
         raise ValueError("Недопустимый путь к записи памяти")
     parent = checked_dir(ROOTS[store])
     for part in rel.split("/")[:-1]:
-        parent = checked_dir(parent / part, create)
+        parent = checked_dir(parent / part, create and store != "claude")
     path = ROOTS[store] / rel
     raw = change["text"].replace("\r\n", "\n").encode("utf-8")
     backup = None

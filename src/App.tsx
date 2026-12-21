@@ -21,7 +21,7 @@ import {
   SlidersHorizontal,
   Star,
   Sun,
-  Terminal,
+  PackageCheck,
   X,
 } from 'lucide-react'
 import {
@@ -43,12 +43,13 @@ import {
   type StorageApi,
   type Theme,
 } from './model'
+import { ConnectionsDialog, DependenciesDialog } from './Settings'
 import { Brand, FileIcon, Logo } from './icons'
 import { Reader } from './Reader'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
 type Filter = 'all' | 'stars' | Agent | Kind
-type DialogName = 'ssh' | 'new' | 'help' | 'discard' | 'warnings' | null
+type DialogName = 'dependencies' | 'ssh' | 'new' | 'help' | 'discard' | 'warnings' | null
 export type Start = {
   library: Library
   theme?: Theme
@@ -126,8 +127,6 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
     previous: string
   } | null>(null)
   const [toast, setToast] = useState('')
-  const [host, setHost] = useState(start?.machine?.host || '')
-  const [port, setPort] = useState('')
   const [destination, setDestination] = useState('')
   const [name, setName] = useState('')
   const [starred, setStarred] = useState<Record<string, string[]>>(() =>
@@ -135,21 +134,25 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
   )
   const search = useRef<HTMLInputElement>(null)
   const pending = useRef<() => void>(() => {})
-  const machineId = machine ? JSON.stringify(machine) : 'local'
+  const machineId = machine ? JSON.stringify({ host: machine.host, port: machine.port }) : 'local'
   const favorites = starred[machineId] || []
   const docs = library.docs
   const scopes = [...new Set(docs.map(scopeOf))]
-  const supports = (agent: Agent) => library.stores.some((s) => (s === 'memory-v2') === (agent === 'Grok'))
   const destinations = [
-    ...library.stores.filter((s) => s !== 'memory-v2').map((s) => s + '/extensions/ad_hoc/notes'),
-    ...(supports('Grok')
+    ...library.stores
+      .filter((s) => s === 'memories' || s === 'memories_v2')
+      .map((s) => s + '/extensions/ad_hoc/notes'),
+    ...(library.stores.includes('memory-v2')
       ? [
           'memory-v2/global/topics',
-          ...scopes
-            .filter((s) => !['global', 'memories', 'memories_v2'].includes(s))
-            .map((s) => 'memory-v2/workspaces/' + s + '/topics'),
+          ...new Set(
+            docs
+              .filter((d) => d.store === 'memory-v2' && d.path.startsWith('workspaces/'))
+              .map((d) => 'memory-v2/workspaces/' + scopeOf(d) + '/topics'),
+          ),
         ]
       : []),
+    ...scopes.filter((s) => s.startsWith('claude/')).map((s) => 'claude/projects/' + s.slice(7) + '/memory'),
   ]
   const q = query.trim()
   const matches = (d: Doc, f: Filter) =>
@@ -170,15 +173,17 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
   }, [docs, filter, scope, q, alpha, starred, machineId, activeAgent])
   const active = fresh || results.find((d) => idOf(d) === selection) || results[0]
   const dirty = draft !== null && (fresh || draft !== active?.text)
+  const [limit, setLimit] = useState(80)
+  useEffect(() => setLimit(80), [filter, scope, q, activeAgent, alpha, machineId])
   const catalog = useMemo(
     () =>
-      results.map((doc) => ({
+      results.slice(0, limit).map((doc) => ({
         doc,
         title: titleOf(doc),
         excerpt: snippet(doc, q),
         date: dateLabel(doc.modified),
       })),
-    [results, q],
+    [results, q, limit],
   )
   const heading =
     filter === 'all'
@@ -221,11 +226,11 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
   function notify(s: string) {
     setToast(s)
   }
-  async function load(target: Machine) {
+  async function load(target: Machine, secret?: string) {
     setBusy(true)
     setError('')
     try {
-      const library = await api.load(target)
+      const library = await api.load(target, secret)
       if (JSON.stringify(target) !== JSON.stringify(machine)) {
         setFilter('all')
         setQuery('')
@@ -273,13 +278,21 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
   }
   function create() {
     const [store, ...folders] = destination.split('/')
-    const prefix = store === 'memory-v2' ? '' : new Date().toISOString().replace(/[:.]/g, '-') + '-'
+    const prefix =
+      store === 'memory-v2' || store === 'claude' ? '' : new Date().toISOString().replace(/[:.]/g, '-') + '-'
     const path = folders.join('/') + '/' + prefix + name.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, '-') + '.md'
     if (docs.some((d) => idOf(d).toLowerCase() === (store + '/' + path).toLowerCase())) {
       setError('Такой файл уже есть')
       return
     }
-    const text = '# ' + name.trim() + '\n\n'
+    const text =
+      store === 'claude'
+        ? '---\nname: ' +
+          JSON.stringify(name.trim()) +
+          '\ndescription: ' +
+          JSON.stringify(name.trim()) +
+          '\ntype: project\n---\n\n'
+        : '# ' + name.trim() + '\n\n'
     setFresh({ store: store as Doc['store'], path, text, modified: Date.now(), version: '' })
     setDraft(text)
     setDialog(null)
@@ -358,7 +371,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
     <div role="alert">
       <AlertCircle />
       {error}
-      <button onClick={() => setError('')}>
+      <button type="button" onClick={() => setError('')}>
         <X />
       </button>
     </div>
@@ -454,6 +467,9 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
               </button>
             ))}
           </div>
+          <button title="Зависимости" disabled={busy} onClick={() => setDialog('dependencies')}>
+            <PackageCheck />
+          </button>
           <button title="Справка" onClick={() => setDialog('help')}>
             <CircleHelp />
           </button>
@@ -482,11 +498,13 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
                   guard(() => {
                     const preferred =
                       active &&
-                      (agentOf(active) === 'Grok'
-                        ? active.path.startsWith('global/')
-                          ? 'memory-v2/global/'
-                          : 'memory-v2/workspaces/' + scopeOf(active) + '/'
-                        : active.store + '/')
+                      (active.store === 'claude' && active.path.startsWith('projects/')
+                        ? 'claude/projects/' + active.path.split('/')[1] + '/'
+                        : agentOf(active) === 'Grok'
+                          ? active.path.startsWith('global/')
+                            ? 'memory-v2/global/'
+                            : 'memory-v2/workspaces/' + scopeOf(active) + '/'
+                          : active.store + '/')
                     setDestination(
                       destinations.find((s) => preferred && s.startsWith(preferred)) || destinations[0],
                     )
@@ -552,7 +570,15 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
                 </select>
               </label>
             </div>
-            <div className="results" key={filter + scope + q + alpha + activeAgent}>
+            <div
+              className="results"
+              key={filter + scope + q + alpha + activeAgent + machineId}
+              onScroll={(e) => {
+                const el = e.currentTarget
+                if (el.scrollHeight - el.scrollTop - el.clientHeight < 350 && limit < results.length)
+                  setLimit(limit + 80)
+              }}
+            >
               {catalog.map(({ doc, title, excerpt, date }) => {
                 const id = idOf(doc)
                 return (
@@ -577,13 +603,18 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
                     </span>
                     <span className="entry-meta">
                       <Brand agent={agentOf(doc)} />
-                      {agentOf(doc) === 'Grok' ? scopeName(scopeOf(doc)) : scopeName(doc.store)}
+                      <span title={scopeName(scopeOf(doc))}>{scopeName(scopeOf(doc))}</span>
                       <i />
                       {date}
                     </span>
                   </button>
                 )
               })}
+              {results.length > limit && (
+                <button className="more" onClick={() => setLimit(limit + 80)}>
+                  Показать ещё
+                </button>
+              )}
               {!results.length && (
                 <div className="none">
                   {busy ? <LoaderCircle className="spin" /> : <Inbox />}
@@ -647,57 +678,20 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
       )}
       {dialog === 'ssh' && (
         <Modal title="Выбор компьютера" close={close}>
-          <button className="local-choice" disabled={busy} onClick={() => (machine ? load(null) : close())}>
-            <Laptop />
-            Этот компьютер{!machine && <Check />}
-          </button>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              void load({ host: host.trim(), port: port ? Number(port) : undefined })
-            }}
-          >
-            <h3>
-              <Terminal />
-              Linux по SSH
-            </h3>
-            <div className="fields">
-              <label>
-                Адрес или алиас SSH
-                <input
-                  required
-                  value={host}
-                  onChange={(e) => setHost(e.target.value)}
-                  placeholder="user@server"
-                />
-              </label>
-              <label>
-                Порт
-                <input
-                  type="number"
-                  min="1"
-                  max="65535"
-                  value={port}
-                  onChange={(e) => setPort(e.target.value)}
-                  placeholder="Авто"
-                />
-              </label>
-            </div>
-            <p>
-              {start
-                ? 'Демонстрация на тестовых записях. Соединение не создаётся.'
-                : 'Используются системные ключи OpenSSH. Добавьте хост в known_hosts заранее. На сервере нужен Python 3.'}
-            </p>
-            {warning}
-            <div className="actions">
-              <button type="button" className="btn" disabled={busy} onClick={close}>
-                Отмена
-              </button>
-              <button className="btn primary" disabled={!host.trim() || busy}>
-                {busy ? 'Подключаемся…' : 'Подключиться'}
-              </button>
-            </div>
-          </form>
+          <ConnectionsDialog
+            api={api}
+            machine={machine}
+            busy={busy}
+            demo={!!start}
+            load={load}
+            close={close}
+            warning={warning}
+          />
+        </Modal>
+      )}
+      {dialog === 'dependencies' && (
+        <Modal title="Зависимости" close={close}>
+          <DependenciesDialog api={api} demo={!!start} />
         </Modal>
       )}
       {dialog === 'new' && (
@@ -726,6 +720,9 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
                 ))}
               </select>
             </label>
+            {destination.startsWith('claude/') && (
+              <p>Если запись нужна в индексе Claude, добавьте ссылку на неё в MEMORY.md проекта.</p>
+            )}
             {warning}
             <div className="actions">
               <button className="btn primary" disabled={!name.trim()}>

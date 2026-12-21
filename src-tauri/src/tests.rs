@@ -8,8 +8,16 @@ fn fixture() -> (TempDir, Roots) {
     let roots = Roots {
         home: dir.path().to_owned(),
         codex: dir.path().join(".codex"),
+        claude: dir.path().join(".claude"),
     };
     for path in [
+        ".claude/CLAUDE.md",
+        ".claude/projects/example/memory/MEMORY.md",
+        ".claude/projects/example/memory/notes.md",
+        ".claude/projects/example/memory/sub/more.md",
+        ".claude/projects/example/sessions/ignored.md",
+        ".claude/projects/example/ignored.md",
+        ".claude/skills/ignored.md",
         ".codex/memories/MEMORY.md",
         ".codex/memories_v2/memory_summary.md",
         ".codex/memories/skills/a/SKILL.md",
@@ -58,9 +66,9 @@ fn installed_stores_read_only() {
 fn scans_both_agents_but_skips_internal_files() {
     let (_dir, roots) = fixture();
     let lib = roots.load();
-    assert_eq!(lib.stores.len(), 3);
-    assert_eq!(lib.roots.len(), 3);
-    assert_eq!(lib.docs.len(), 8);
+    assert_eq!(lib.stores.len(), 4);
+    assert_eq!(lib.roots.len(), 4);
+    assert_eq!(lib.docs.len(), 12);
     assert!(lib.warnings.is_empty());
     assert!(lib.docs.iter().all(|d| d.text == "# Demo\nSample\n"));
 }
@@ -106,7 +114,7 @@ fn creates_only_notes_and_topics_without_clobbering() {
         assert!(roots.save(create()).unwrap().backup.is_none());
         assert!(roots.save(create()).is_err());
     }
-    assert_eq!(roots.load().docs.len(), 12);
+    assert_eq!(roots.load().docs.len(), 16);
 }
 
 #[test]
@@ -149,7 +157,7 @@ fn refuses_linked_directories_and_files() {
         roots.codex.join("memories/raw_memories.md"),
     )
     .unwrap();
-    assert_eq!(roots.load().docs.len(), 8);
+    assert_eq!(roots.load().docs.len(), 12);
     assert!(roots
         .save(Change {
             store: Store::CodexV2,
@@ -180,8 +188,8 @@ fn ssh_round_trip() {
         port: None,
     };
     let lib: Library = remote.request(None).unwrap();
-    assert_eq!(lib.docs.len(), 3);
-    for doc in lib.docs {
+    assert_eq!(lib.docs.len(), 4);
+    for doc in lib.docs.into_iter().filter(|d| d.store != Store::Claude) {
         assert_eq!(doc.text, "# Demo\n");
         let saved: Saved = remote.request(Some(&change(&doc))).unwrap();
         assert_eq!(saved.doc.text, "# Новая версия\n✓\n");
@@ -202,7 +210,7 @@ fn ssh_round_trip() {
         .is_none());
     assert!(remote.request::<Saved>(Some(&note)).is_err());
     let updated: Library = remote.request(None).unwrap();
-    assert_eq!(updated.docs.len(), 4);
+    assert_eq!(updated.docs.len(), 5);
     assert_eq!(
         updated
             .docs
@@ -211,4 +219,123 @@ fn ssh_round_trip() {
             .count(),
         3
     );
+}
+
+#[test]
+fn edits_claude_without_touching_other_project_files() {
+    let (dir, roots) = fixture();
+    let mut list = roots.load().docs;
+    list.retain(|d| d.store == Store::Claude);
+    assert_eq!(list.len(), 4);
+    let doc = list.iter().find(|d| d.path.ends_with("/notes.md")).unwrap();
+    let saved = roots.save(change(doc)).unwrap();
+    assert!(saved.backup.is_some());
+    let new_note = |path: &str| Change {
+        store: Store::Claude,
+        path: path.into(),
+        text: "# Test".into(),
+        version: String::new(),
+    };
+    assert!(roots
+        .save(new_note("projects/example/memory/new.md"))
+        .is_ok());
+    for path in [
+        "projects/example/new.md",
+        "projects/example/memory/MEMORY.md",
+        "projects/example/sessions/new.md",
+        "projects/unknown/memory/new.md",
+        "CLAUDE.md",
+    ] {
+        assert!(roots.save(new_note(path)).is_err());
+    }
+    assert!(dir
+        .path()
+        .join(".claude/projects/example/memory/new.md")
+        .is_file());
+    assert_eq!(
+        fs::read(dir.path().join(".claude/projects/example/ignored.md")).unwrap(),
+        b"\xef\xbb\xbf# Demo\r\nSample\r\n"
+    );
+}
+
+#[test]
+fn history_contains_public_fields_only() {
+    use connections::{history, Auth, Profile};
+    let temp = tempdir().unwrap();
+    let home = temp.path();
+    let mut p = Profile {
+        host: "demo@localhost".into(),
+        port: None,
+        auth: Auth::Password,
+        key_path: None,
+    };
+    history(home, Some((&p, true))).unwrap();
+    p.auth = Auth::Key;
+    p.key_path = Some(home.join("id_ed25519"));
+    history(home, Some((&p, true))).unwrap();
+    assert_eq!(history(home, None).unwrap(), vec![p.clone()]);
+    let value: serde_json::Value =
+        serde_json::from_slice(&fs::read(home.join(".mem-editor/servers.json")).unwrap()).unwrap();
+    let fields = value[0].as_object().unwrap();
+    assert!(fields
+        .keys()
+        .all(|k| matches!(k.as_str(), "host" | "port" | "auth" | "keyPath")));
+    assert!(history(home, Some((&p, false))).unwrap().is_empty());
+}
+
+#[test]
+#[ignore = "Для изолированного Linux-контейнера из tests/ssh-fixture.sh"]
+fn native_ssh_round_trip() {
+    use connections::{Auth, Direct, Profile};
+    use zeroize::Zeroizing;
+    assert!(std::path::Path::new("/.dockerenv").exists());
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let home = std::path::Path::new("/root/.ssh");
+            let known = home.join("known_hosts");
+            let mut p = Profile {
+                host: "memfixture@127.0.0.1".into(),
+                port: Some(2222),
+                auth: Auth::Password,
+                key_path: None,
+            };
+            let rejected = Direct::connect(
+                p.clone(),
+                Zeroizing::new(String::new()),
+                home.join("empty-known-hosts"),
+            )
+            .await;
+            assert!(matches!(rejected, Err(msg) if msg.contains("known_hosts")));
+            for (auth, name) in [
+                (Auth::Password, "fixture-password"),
+                (Auth::Key, "fixture-passphrase"),
+            ] {
+                p.auth = auth;
+                if p.auth == Auth::Key {
+                    p.key_path = Some(home.join("encrypted"))
+                }
+                let secret = Zeroizing::new(
+                    fs::read_to_string(home.join(name))
+                        .unwrap()
+                        .trim()
+                        .to_owned(),
+                );
+                let session = Direct::connect(p.clone(), secret, known.clone())
+                    .await
+                    .unwrap();
+                let lib: Library = session.request(None).await.unwrap();
+                let doc = lib.docs.iter().find(|d| d.store == Store::Claude).unwrap();
+                assert_eq!(doc.path, "projects/demo/memory/note.md");
+                let mut edit = change(doc);
+                edit.text = format!("# Проверка {:?}\n", p.auth);
+                let saved: Saved = session.request(Some(&edit)).await.unwrap();
+                assert_eq!(saved.doc.text, edit.text);
+                assert!(saved.backup.is_some());
+                let updated: Library = session.request(None).await.unwrap();
+                assert!(updated.docs.iter().any(|d| d.text == edit.text));
+            }
+        })
 }

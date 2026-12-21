@@ -142,19 +142,63 @@ atlas/
     8100,
     '# Визуализация данных\n\nГрафики принимают временные метки в UTC.',
   ),
+  item(
+    'claude',
+    'projects/atlas/memory/review.md',
+    74,
+    '---\nname: Проверка маршрута\ndescription: Как проверять экспорт перед публикацией.\ntype: project\n---\n\n## Экспорт GPX\n\nСравниваем координаты начала и конца пути после повторного импорта.\n\n- Проверить высоту точек\n- Сохранить время в UTC',
+  ),
+  item('claude', 'projects/atlas/memory/MEMORY.md', 600, '# Память Atlas\n\n[Проверка маршрута](review.md)'),
+  item(
+    'claude',
+    'projects/orbit/memory/format.md',
+    350,
+    '# Часовые пояса\n\nДата отчёта всегда включает часовой пояс.',
+  ),
+  item('claude', 'CLAUDE.md', 580, '# Общие инструкции Claude\n\nОбъясняйте изменения на русском языке.'),
   item('memories_v2', 'rollout_summaries/routes.md', 9000, '# Экспорт маршрутов\n\nДобавили экспорт в GPX.'),
 ]
-export const initial: Library = { docs, stores: ['memories', 'memories_v2', 'memory-v2'], warnings: [] }
+export const initial: Library = {
+  docs,
+  stores: ['memories', 'memories_v2', 'memory-v2', 'claude'],
+  warnings: [],
+}
 export const starred = [idOf(docs[0]), idOf(docs[2]), idOf(docs[5])]
 
 export function demoApi(): StorageApi {
+  let history: NonNullable<Machine>[] = [
+    { host: 'dev@atlas.local', auth: 'key', keyPath: '/home/dev/.ssh/id_ed25519' },
+    { host: 'qa@orbit.local', port: 2200, auth: 'password' },
+  ]
+  let installed = false
   const sources = new Map<string, Library>()
   const key = (machine: Machine) => JSON.stringify(machine)
   function load(machine: Machine) {
     return sources.get(key(machine)) ?? (machine ? { ...initial, docs: docs.slice(1, 8) } : initial)
   }
   return {
-    async load(machine) {
+    async recent(forget) {
+      if (forget) history = history.filter((p) => p.host !== forget.host || p.port !== forget.port)
+      return [...history]
+    },
+    async pickKey() {
+      return '/home/demo/.ssh/id_ed25519'
+    },
+    async dependencies(install) {
+      if (install) installed = true
+      return [
+        {
+          name: 'WebView2 Runtime',
+          installed: true,
+          package: 'Microsoft.EdgeWebView2Runtime',
+          optional: false,
+        },
+        { name: 'OpenSSH Client', installed, package: 'OpenSSH.Client', optional: true },
+      ]
+    },
+    async load(machine, secret) {
+      if (machine && secret !== undefined)
+        history = [machine, ...history.filter((p) => p.host !== machine.host || p.port !== machine.port)]
       return load(machine)
     },
     async save(machine, change) {

@@ -3,6 +3,12 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
   Check,
+  Bold,
+  Italic,
+  Code,
+  List,
+  Heading2,
+  Quote,
   ChevronRight,
   Copy,
   Pencil,
@@ -22,6 +28,7 @@ import {
   dateLabel,
   displayPath,
   idOf,
+  noteInfo,
   kindOf,
   kinds,
   scopeName,
@@ -62,6 +69,7 @@ function Preview({ doc, query }: { doc: Doc; query: string }) {
   const ref = useRef<HTMLElement>(null)
   const [index, setIndex] = useState(0)
   const [hits, setHits] = useState(0)
+  const info = useMemo(() => noteInfo(doc), [doc])
   const md = useMemo(
     () =>
       doc.text.length > 350000 ? (
@@ -76,7 +84,7 @@ function Preview({ doc, query }: { doc: Doc; query: string }) {
             img: ({ alt }) => <span>{alt}</span>,
           }}
         >
-          {doc.text.replace(/^# [^\n]+\n?/, '')}
+          {info.body.replace(/^# ([^\n]+)\n?/, (match, name) => (name === titleOf(doc) ? '' : match))}
         </Markdown>
       ),
     [doc.text],
@@ -156,6 +164,12 @@ function Preview({ doc, query }: { doc: Doc; query: string }) {
               {dateLabel(doc.modified, true)}
             </span>
           </div>
+          {info.description && (
+            <blockquote className="description">
+              {info.type && <b>{info.type}</b>}
+              {info.description}
+            </blockquote>
+          )}
           <div className="markdown">{md}</div>
         </div>
       </article>
@@ -192,6 +206,24 @@ export function Reader({
   save,
   message,
 }: Props) {
+  const editor = useRef<HTMLTextAreaElement>(null)
+  function format(prefix: string, suffix: string) {
+    const area = editor.current
+    if (!area || draft === null || busy) return
+    const end = area.selectionEnd
+    const start = suffix ? area.selectionStart : draft.lastIndexOf('\n', area.selectionStart - 1) + 1
+    const source = draft.slice(start, end)
+    const content = suffix
+      ? prefix + source + suffix
+      : source
+          .split('\n')
+          .map((line) => prefix + line)
+          .join('\n')
+    area.focus()
+    area.setRangeText(content, start, end, 'select')
+    area.setSelectionRange(start + prefix.length, start + content.length - suffix.length)
+    setDraft(area.value)
+  }
   const editing = draft !== null
   const [preview, setPreview] = useState(false)
   const path = displayPath(doc, root)
@@ -265,21 +297,57 @@ export function Reader({
           {!['notes', 'topics'].includes(kindOf(doc)) && (
             <span>
               <Info />
-              Агент может перезаписать этот файл
+              {kindOf(doc) === 'instructions'
+                ? 'Правила для всех проектов Claude'
+                : 'Агент может перезаписать этот файл'}
             </span>
           )}
         </div>
       )}
       {editing && !preview ? (
-        <textarea
-          className="editor"
-          aria-label="Текст Markdown"
-          autoFocus
-          spellCheck={false}
-          readOnly={busy}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-        />
+        <>
+          <div className="format" role="toolbar" aria-label="Форматирование">
+            {(
+              [
+                ['Заголовок', Heading2, '## ', ''],
+                ['Полужирный', Bold, '**', '**'],
+                ['Курсив', Italic, '*', '*'],
+                ['Код', Code, '`', '`'],
+                ['Список', List, '- ', ''],
+                ['Цитата', Quote, '> ', ''],
+              ] as const
+            ).map(([label, Icon, before, after]) => (
+              <button
+                type="button"
+                disabled={busy}
+                title={label}
+                key={label}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => format(before, after)}
+              >
+                <Icon />
+              </button>
+            ))}
+            <small>{draft.split('\n').length} стр.</small>
+          </div>
+          <textarea
+            ref={editor}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyB' || e.code === 'KeyI')) {
+                e.preventDefault()
+                const p = e.code === 'KeyB' ? '**' : '*'
+                format(p, p)
+              }
+            }}
+            className="editor"
+            aria-label="Текст Markdown"
+            autoFocus
+            spellCheck={false}
+            readOnly={busy}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+        </>
       ) : (
         <Preview
           key={idOf(doc) + doc.version + '#' + query}

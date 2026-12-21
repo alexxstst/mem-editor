@@ -1,6 +1,9 @@
-export type Agent = 'Codex' | 'Grok'
-export type Store = 'memories' | 'memories_v2' | 'memory-v2'
-export type Machine = { host: string; port?: number } | null
+export type Agent = 'Codex' | 'Grok' | 'Claude'
+export type Store = 'memories' | 'memories_v2' | 'memory-v2' | 'claude'
+export type Auth = 'auto' | 'key' | 'password'
+export type ServerProfile = { host: string; port?: number; auth?: Auth; keyPath?: string }
+export type Machine = ServerProfile | null
+export type Dependency = { name: string; installed: boolean; package: string; optional: boolean }
 export type Theme = 'light' | 'dark' | 'system'
 export type Doc = {
   store: Store
@@ -17,11 +20,15 @@ export type Library = {
 }
 export type Change = Pick<Doc, 'store' | 'path' | 'version' | 'text'>
 export interface StorageApi {
-  load(machine: Machine): Promise<Library>
+  load(machine: Machine, secret?: string): Promise<Library>
+  recent(forget?: ServerProfile): Promise<ServerProfile[]>
+  pickKey(): Promise<string | null>
+  dependencies(install: boolean): Promise<Dependency[]>
   save(machine: Machine, change: Change): Promise<{ doc: Doc; backup?: string }>
 }
 
 export const kinds = {
+  instructions: 'Инструкции',
   summary: 'Сводки',
   registry: 'Реестры',
   sessions: 'Сессии',
@@ -33,22 +40,41 @@ export const kinds = {
   other: 'Прочее',
 }
 export type Kind = keyof typeof kinds
-export const agents: Agent[] = ['Codex', 'Grok']
-export const agentOf = (d: Doc): Agent => (d.store === 'memory-v2' ? 'Grok' : 'Codex')
+export const agents: Agent[] = ['Codex', 'Grok', 'Claude']
+export const agentOf = (d: Doc): Agent =>
+  d.store === 'claude' ? 'Claude' : d.store === 'memory-v2' ? 'Grok' : 'Codex'
 export const idOf = (d: Doc) => d.store + '/' + d.path
 export const baseName = (path: string) => path.split('/').pop()!
 export function displayPath(d: Doc, root?: string) {
+  if (!root && d.store === 'claude') return '~/.claude/' + d.path
   if (!root) return (agentOf(d) === 'Codex' ? '$CODEX_HOME/' : '~/.grok/') + idOf(d)
   return root.includes('\\') ? root + '\\' + d.path.replaceAll('/', '\\') : root + '/' + d.path
 }
 export const scopeOf = (d: Doc) =>
-  d.store !== 'memory-v2' ? d.store : d.path.startsWith('workspaces/') ? d.path.split('/')[1] : 'global'
+  d.store === 'claude'
+    ? d.path.startsWith('projects/')
+      ? 'claude/' + d.path.split('/')[1]
+      : 'claude'
+    : d.store !== 'memory-v2'
+      ? d.store
+      : d.path.startsWith('workspaces/')
+        ? d.path.split('/')[1]
+        : 'global'
 export const scopeName = (s: string) =>
-  (
-    ({ memories: 'Codex v1', memories_v2: 'Codex v2', global: 'Grok · Глобальная' }) as Record<string, string>
-  )[s] || 'Grok · ' + s
+  s === 'claude'
+    ? 'Claude · Глобальная'
+    : s.startsWith('claude/')
+      ? 'Claude · ' + s.slice(7)
+      : (
+          { memories: 'Codex v1', memories_v2: 'Codex v2', global: 'Grok · Глобальная' } as Record<
+            string,
+            string
+          >
+        )[s] || 'Grok · ' + s
 
 export function kindOf(d: Doc): Kind {
+  if (d.store === 'claude')
+    return d.path === 'CLAUDE.md' ? 'instructions' : baseName(d.path) === 'MEMORY.md' ? 'registry' : 'notes'
   const p = '/' + d.path
   if (p.includes('/rollout_summaries/')) return 'sessions'
   if (p.includes('/extensions/ad_hoc/notes/')) return 'notes'
@@ -61,16 +87,36 @@ export function kindOf(d: Doc): Kind {
   return 'other'
 }
 
+export function noteInfo(d: Doc) {
+  const metadata = d.store === 'claude' ? d.text.match(/^---\n([\s\S]*?)\n---(?:\n|$)/) : null
+  const get = (name: string) =>
+    metadata?.[1]
+      .split('\n')
+      .find((line) => line.startsWith(name + ':'))
+      ?.slice(name.length + 1)
+      .trim()
+      .replace(/^(['"])(.*)\1$/, '$2')
+  return {
+    body: metadata ? d.text.slice(metadata[0].length).trimStart() : d.text,
+    name: get('name'),
+    description: get('description'),
+    type: get('type'),
+  }
+}
+
 export function titleOf(d: Doc) {
   return (
-    d.text
-      .match(/^#\s+(.+)$/m)?.[1]
+    noteInfo(d).name ||
+    noteInfo(d)
+      .body.match(/^#\s+(.+)$/m)?.[1]
       ?.replace(/^Task Group:\s*/i, '')
-      .trim() || baseName(d.path).replace(/\.md$/i, '').replace(/[_-]/g, ' ')
+      .trim() ||
+    baseName(d.path).replace(/\.md$/i, '').replace(/[_-]/g, ' ')
   )
 }
 export function snippet(d: Doc, query: string) {
-  const clean = d.text
+  const info = noteInfo(d)
+  const clean = ((info.description ? info.description + ' ' : '') + info.body)
     .replace(/^# .+$/m, '')
     .replace(/[*#`>]/g, '')
     .replace(/\s+/g, ' ')

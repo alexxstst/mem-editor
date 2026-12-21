@@ -6,7 +6,10 @@ import './style.css'
 createRoot(document.getElementById('root')!).render(
   <App
     api={{
-      load: (machine) => invoke('load_library', { machine }),
+      load: (machine, secret) => invoke('load_library', { machine, secret }),
+      recent: (forget) => invoke('recent_servers', { forget }),
+      pickKey: () => invoke('choose_identity'),
+      dependencies: (install) => invoke('dependencies', { install }),
       save: (machine, change) => invoke('save_doc', { machine, change }),
     }}
   />,

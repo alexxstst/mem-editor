@@ -20,6 +20,8 @@ pub enum Store {
     CodexV2,
     #[serde(rename = "memory-v2")]
     Grok,
+    #[serde(rename = "claude")]
+    Claude,
 }
 
 impl Store {
@@ -28,6 +30,7 @@ impl Store {
             Self::Codex => "memories",
             Self::CodexV2 => "memories_v2",
             Self::Grok => "memory-v2",
+            Self::Claude => "claude",
         }
     }
 
@@ -47,6 +50,14 @@ impl Store {
             return false;
         }
         match self {
+            Self::Claude => match parts.as_slice() {
+                ["CLAUDE.md"] => !new_file,
+                ["projects", _, "memory", name] => {
+                    !new_file || !name.eq_ignore_ascii_case("MEMORY.md")
+                }
+                ["projects", _, "memory", _, _, ..] => !new_file,
+                _ => false,
+            },
             Self::Grok => {
                 let tail = match parts.as_slice() {
                     ["global", rest @ ..] | ["workspaces", _, rest @ ..] => rest,
@@ -118,6 +129,7 @@ pub struct Saved {
 pub struct Roots {
     pub home: PathBuf,
     pub codex: PathBuf,
+    pub claude: PathBuf,
 }
 
 impl Roots {
@@ -127,10 +139,21 @@ impl Roots {
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".codex"));
-        Ok(Self { home, codex })
+        let claude = std::env::var_os("CLAUDE_CONFIG_DIR")
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".claude"));
+        Ok(Self {
+            home,
+            codex,
+            claude,
+        })
     }
 
     fn root(&self, store: Store) -> PathBuf {
+        if store == Store::Claude {
+            return self.claude.clone();
+        }
         if store == Store::Grok {
             self.home.join(".grok")
         } else {
@@ -142,7 +165,7 @@ impl Roots {
     pub fn load(&self) -> Library {
         let mut library = Library::default();
         let mut bytes = 0;
-        for store in [Store::Codex, Store::CodexV2, Store::Grok] {
+        for store in [Store::Codex, Store::CodexV2, Store::Grok, Store::Claude] {
             let root = self.root(store);
             match fs::symlink_metadata(&root) {
                 Ok(m) if m.is_dir() && !linked(&m) => {
@@ -171,7 +194,7 @@ impl Roots {
             if parts.peek().is_none() {
                 break;
             }
-            dir = checked_dir(&dir.join(part), new_file)?;
+            dir = checked_dir(&dir.join(part), new_file && change.store != Store::Claude)?;
         }
         let path = root.join(&change.path);
         let old = if new_file {
@@ -254,7 +277,7 @@ fn linked(meta: &Metadata) -> bool {
     }
 }
 
-fn checked_dir(dir: &Path, create: bool) -> Result<PathBuf> {
+pub(crate) fn checked_dir(dir: &Path, create: bool) -> Result<PathBuf> {
     if create {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(false);
@@ -341,6 +364,14 @@ fn scan(store: Store, dir: &Path, prefix: &str, bytes: &mut usize, library: &mut
         if name.starts_with('.') || name.contains('\\') {
             continue;
         }
+        // В Claude обходим только папки памяти. Каталоги с диалогами и инструментами пропускаем.
+        if store == Store::Claude {
+            match prefix.matches('/').count() {
+                0 if name != "projects" && name != "CLAUDE.md" => continue,
+                2 if name != "memory" => continue,
+                _ => {}
+            }
+        }
         let path = entry.path();
         let rel = format!("{prefix}{name}");
         let m = match fs::symlink_metadata(&path) {
@@ -351,6 +382,9 @@ fn scan(store: Store, dir: &Path, prefix: &str, bytes: &mut usize, library: &mut
             }
         };
         if linked(&m) {
+            continue;
+        }
+        if store == Store::Claude && m.is_dir() && rel == "CLAUDE.md" {
             continue;
         }
         if m.is_dir() && rel.matches('/').count() < 13 {
