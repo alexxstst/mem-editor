@@ -14,6 +14,7 @@ createRoot(document.getElementById('root')!).render(
       recent: (forget) => invoke('recent_servers', { forget }),
       pickKey: () => invoke('choose_identity'),
       dependencies: (install) => invoke('dependencies', { install }),
+      remove: (machine, target) => invoke('delete_doc', { machine, target }),
       save: (machine, change) => invoke('save_doc', { machine, change }),
     }}
   />,

@@ -1,5 +1,6 @@
 pub use mem_editor_core::{
-    Change, Doc, Library, Result, Saved, Store, CONFLICT, COUNT_LIMIT, FILE_LIMIT, TOTAL_LIMIT,
+    Change, Doc, Library, Removal, Result, Saved, Store, CONFLICT, COUNT_LIMIT, FILE_LIMIT,
+    TOTAL_LIMIT,
 };
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, Metadata};
@@ -66,19 +67,62 @@ impl Roots {
         library
     }
 
-    pub fn save(&self, change: Change) -> Result<Saved> {
-        change.validate()?;
-        let root = self.root(change.store);
-        let new_file = change.version.is_empty();
+    fn target(&self, store: Store, relative: &str, create: bool) -> Result<(PathBuf, PathBuf)> {
+        let root = self.root(store);
         let mut dir = checked_dir(&root, false)?;
-        let mut parts = change.path.split('/').peekable();
+        let mut parts = relative.split('/').peekable();
         while let Some(part) = parts.next() {
             if parts.peek().is_none() {
                 break;
             }
-            dir = checked_dir(&dir.join(part), new_file && change.store != Store::Claude)?;
+            dir = checked_dir(&dir.join(part), create && store != Store::Claude)?;
         }
-        let path = root.join(&change.path);
+        Ok((dir, root.join(relative)))
+    }
+
+    fn backup(&self, store: Store, original: &[u8], requested: bool) -> Result<Option<String>> {
+        if !requested {
+            return Ok(None);
+        }
+        let storage = checked_dir(&self.home.join(".mem-editor"), true)?;
+        let dir = checked_dir(&storage.join("backups"), true)?;
+        let mut backup = tempfile::Builder::new()
+            .prefix(store.name())
+            .suffix(".bak")
+            .tempfile_in(dir)
+            .map_err(message)?;
+        backup.write_all(original).map_err(message)?;
+        backup.as_file().sync_all().map_err(message)?;
+        let (_, backup_path) = backup.keep().map_err(message)?;
+        Ok(Some(backup_path.to_string_lossy().into_owned()))
+    }
+
+    pub fn remove(&self, target: &Removal) -> Result<Option<String>> {
+        target.validate()?;
+        let (_, path) = self.target(target.store, &target.path, false)?;
+        let original = read(&path).map_err(|_| CONFLICT)?;
+        if hash(&original) != target.version {
+            return Err(CONFLICT.into());
+        }
+        if fs::symlink_metadata(&path)
+            .map_err(message)?
+            .permissions()
+            .readonly()
+        {
+            return Err("Файл доступен только для чтения".into());
+        }
+        let backup = self.backup(target.store, &original, target.backup)?;
+        if read(&path).ok().as_ref() != Some(&original) {
+            return Err(CONFLICT.into());
+        }
+        fs::remove_file(&path).map_err(message)?;
+        Ok(backup)
+    }
+
+    pub fn save(&self, change: Change) -> Result<Saved> {
+        change.validate()?;
+        let new_file = change.version.is_empty();
+        let (dir, path) = self.target(change.store, &change.path, new_file)?;
         let old = if new_file {
             None
         } else {
@@ -102,21 +146,12 @@ impl Roots {
         }
         tmp.as_file().sync_all().map_err(message)?;
         let backup = if let Some(original) = &old {
-            let storage = checked_dir(&self.home.join(".mem-editor"), true)?;
-            let dir = checked_dir(&storage.join("backups"), true)?;
-            let mut backup = tempfile::Builder::new()
-                .prefix(change.store.name())
-                .suffix(".bak")
-                .tempfile_in(dir)
-                .map_err(message)?;
-            backup.write_all(original).map_err(message)?;
-            backup.as_file().sync_all().map_err(message)?;
-            let (_, backup_path) = backup.keep().map_err(message)?;
+            let copy = self.backup(change.store, original, change.backup)?;
             if read(&path).ok().as_ref() != Some(original) {
                 return Err(CONFLICT.into());
             }
             tmp.persist(&path).map_err(message)?;
-            Some(backup_path.to_string_lossy().to_string())
+            copy
         } else {
             tmp.persist_noclobber(&path).map_err(|e| {
                 if e.error.kind() == io::ErrorKind::AlreadyExists {

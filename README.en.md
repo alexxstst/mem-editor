@@ -49,7 +49,13 @@ Use **Все записи** to search the entire library or pick an agent and sc
 
 Claude projects must already contain a memory file. Add a link to a new note in the project's `MEMORY.md` if needed. Project-level instruction files outside the Claude home and custom `autoMemoryDirectory` locations are not scanned. See [Claude Code memory](https://code.claude.com/docs/en/memory). Agents can regenerate summaries and indexes. For Codex corrections, prefer a note under `extensions/ad_hoc/notes/`. The editor does not modify internal databases or erase chat history. See [Codex memory](https://developers.openai.com/codex/memories/).
 
-Before replacing a file, Mem Editor checks for external changes and writes a backup under `~/.mem-editor/backups/` on the machine that owns the file. **Вернуть в редактор** reopens the previous text of the last saved document in the editor. Backups are plain files and remain after restarting. Keep them private. If a conflict occurs, copy the draft before refreshing.
+## Deleting notes and choosing backups
+
+Open a saved document in reading mode. Click **Удалить** (Delete) next to **Изменить** (Edit), verify the computer, title and path, then click **Удалить** again. Use **Отмена** or Esc to cancel. Deletion bypasses the recycle bin.
+
+**Backups are off by default.** Check **Сохранить резервную копию** (Keep a backup) before confirming deletion or saving an edit to keep the original file. The checkbox resets after each operation. The editor checks for external changes and stops if the document has changed or a requested backup cannot be created.
+
+Requested backups are stored as plain files under `~/.mem-editor/backups/` on the machine that owns the document. They remain after restarting. Keep them private. After editing with a backup, **Вернуть в редактор** reopens the previous text of the last saved document.
 
 ## Connect to a Linux host
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   AlertCircle,
+  Trash2,
   ArrowDownToLine,
   Power,
   ArrowDownWideNarrow,
@@ -28,6 +29,7 @@ import {
 } from 'lucide-react'
 import {
   agents,
+  displayPath,
   dateLabel,
   kinds,
   scopeName,
@@ -48,7 +50,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
 type Filter = 'all' | 'stars' | Agent | Kind
-type DialogName = 'dependencies' | 'ssh' | 'new' | 'help' | 'discard' | 'warnings' | null
+type DialogName = 'dependencies' | 'ssh' | 'new' | 'help' | 'discard' | 'warnings' | 'delete' | null
 export type Start = {
   empty?: boolean
   theme?: Theme
@@ -129,6 +131,8 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
   const [dialog, setDialog] = useState<DialogName>(start?.dialog ?? null)
   const [busy, setBusy] = useState(!start)
   const [error, setError] = useState('')
+  const [saveBackup, setSaveBackup] = useState(false)
+  const [deleteBackup, setDeleteBackup] = useState(false)
   const [backup, setBackup] = useState<{
     id: string
     version: string
@@ -192,6 +196,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
     if (busy) return
     const next = () => {
       setFresh(null)
+      setSaveBackup(false)
       setDraft(null)
       setDialog(null)
       setError('')
@@ -253,10 +258,12 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
         store: active.store,
         path: active.path,
         version: active.version,
+        backup: !!active.version && saveBackup,
         text: draft,
       })
       setSelection(id)
       setLibrary({ ...library })
+      setSaveBackup(false)
       setDraft(null)
       setQuery('')
       if (fresh) {
@@ -265,7 +272,38 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
         setFresh(null)
       }
       setBackup(backup ? { id, version, path: backup, previous: active.text } : null)
-      notify(backup ? 'Сохранено. Предыдущая версия доступна внизу записи.' : 'Заметка создана')
+      notify(
+        backup
+          ? 'Сохранено. Предыдущая версия доступна внизу записи.'
+          : fresh
+            ? 'Заметка создана'
+            : 'Сохранено без резервной копии',
+      )
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function remove() {
+    if (busy || searching || !active?.version || draft !== null || dialog !== 'delete') return
+    setBusy(true)
+    setError('')
+    try {
+      const copy = await api.remove(machine, {
+        store: active.store,
+        path: active.path,
+        version: active.version,
+        backup: deleteBackup,
+      })
+      setDialog(null)
+      setDeleteBackup(false)
+      setSelection('')
+      setPage(empty)
+      setLibrary({ ...library })
+      if (backup?.id === active.id) setBackup(null)
+      if (favorites.includes(active.id)) toggleStar(active)
+      notify(copy ? 'Заметка удалена. Копия сохранена в ' + copy : 'Заметка удалена без резервной копии')
     } catch (e) {
       setError(String(e))
     } finally {
@@ -278,6 +316,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
     try {
       const doc = await api.draft(destination, name)
       setFresh(doc)
+      setSaveBackup(false)
       setDraft(doc.text)
       setDialog(null)
       setName('')
@@ -688,6 +727,14 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
               draft={draft}
               setDraft={setDraft}
               save={save}
+              saveBackup={saveBackup}
+              setSaveBackup={setSaveBackup}
+              remove={() => {
+                setDeleteBackup(false)
+                setError('')
+                setToast('')
+                setDialog('delete')
+              }}
               cancel={() => guard(() => {})}
               message={notify}
             />
@@ -752,6 +799,50 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
       {dialog === 'dependencies' && (
         <Modal title="Зависимости" close={close}>
           <DependenciesDialog api={api} demo={!!start} />
+        </Modal>
+      )}
+      {dialog === 'delete' && active && (
+        <Modal title="Удалить заметку?" close={close}>
+          <div className="delete-target">
+            <strong>{active.info.title}</strong>
+            <span>
+              {active.agent} ·{' '}
+              {machine ? machine.host + (machine.port ? ':' + machine.port : '') : 'Этот компьютер'}
+            </span>
+            <code>{displayPath(active, library.roots?.[active.store])}</code>
+          </div>
+          {active.kind === 'instructions' && (
+            <p className="warn">Это общие инструкции Claude для всех проектов.</p>
+          )}
+          {active.kind === 'registry' && (
+            <p className="warn">Это файл реестра. Отдельные заметки останутся на диске.</p>
+          )}
+          <label className="copy-option">
+            <input
+              type="checkbox"
+              checked={deleteBackup}
+              disabled={busy}
+              onChange={(e) => setDeleteBackup(e.target.checked)}
+            />
+            Сохранить резервную копию
+          </label>
+          <p>
+            {deleteBackup
+              ? 'Копия останется в ~/.mem-editor/backups/ на ' +
+                (machine ? 'сервере.' : 'этом компьютере.') +
+                ' Если копию создать не удастся, файл останется на месте.'
+              : 'Файл будет удалён с диска без корзины и резервной копии. Отменить удаление нельзя.'}
+          </p>
+          {warning}
+          <div className="actions">
+            <button type="button" className="btn" disabled={busy} onClick={close}>
+              Отмена
+            </button>
+            <button type="button" className="btn danger" disabled={busy || searching} onClick={remove}>
+              <Trash2 />
+              {busy ? 'Удаляем…' : 'Удалить'}
+            </button>
+          </div>
         </Modal>
       )}
       {dialog === 'new' && (

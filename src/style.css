@@ -684,6 +684,53 @@ i {
   gap: 7px;
   white-space: nowrap;
 }
+.btn.delete-button {
+  color: #b22f40;
+  margin-right: 4px;
+}
+.app[data-theme='dark'] .btn.delete-button {
+  color: #ff939f;
+}
+.btn.delete-button:not(:disabled):hover {
+  background: color-mix(in srgb, currentColor 9%, var(--bg));
+  border-color: currentColor;
+}
+.copy-option {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--body);
+  font-weight: 500;
+}
+.copy-option input {
+  cursor: pointer;
+  accent-color: var(--button);
+  width: 16px;
+  height: 16px;
+}
+.delete-target {
+  display: grid;
+  gap: 5px;
+  border: 1px solid var(--line);
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--side);
+  overflow-wrap: anywhere;
+  margin-bottom: 18px;
+}
+.delete-target span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.delete-target code {
+  font: 12px/1.6 var(--mono);
+  user-select: text;
+  color: var(--body);
+}
+.edit-options {
+  flex-wrap: wrap;
+}
 .btn svg {
   width: 15px;
   height: 15px;

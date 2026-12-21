@@ -10,7 +10,7 @@ mod tests;
 mod tray;
 
 use connections::{Connections, Profile};
-use library::{Change, Result, Roots, Store};
+use library::{Change, Removal, Result, Roots, Store};
 #[cfg(test)]
 use library::{Library, Saved};
 use mem_editor_core::{Catalog, Document, Edit, Format, Info, Page, Query};
@@ -79,6 +79,23 @@ async fn save_doc(
 }
 
 #[tauri::command]
+async fn delete_doc(
+    state: tauri::State<'_, Connections>,
+    machine: Option<Profile>,
+    target: Removal,
+    editor: tauri::State<'_, Mutex<Editor>>,
+) -> Result<Option<String>> {
+    let mut editor = editor.lock().await;
+    if machine != editor.machine {
+        return Err("Подключение изменилось. Обновите список.".into());
+    }
+    editor.catalog.check_removal(&target)?;
+    let copy = state.remove(machine, target.clone()).await?;
+    editor.catalog.remove(&target);
+    Ok(copy)
+}
+
+#[tauri::command]
 async fn search(editor: tauri::State<'_, Mutex<Editor>>, query: Query) -> Result<Page> {
     Ok(editor.lock().await.catalog.search(query))
 }
@@ -141,6 +158,7 @@ fn main() {
             tray::set_minimize_to_tray,
             load_library,
             save_doc,
+            delete_doc,
             search,
             create_draft,
             preview,

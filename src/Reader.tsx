@@ -13,6 +13,7 @@ import {
   ChevronRight,
   Copy,
   Pencil,
+  Trash2,
   Star,
   CalendarDays,
   FileText,
@@ -187,6 +188,9 @@ type Props = {
   setDraft: (v: string | null) => void
   toggle: () => void
   cancel: () => void
+  remove: () => void
+  saveBackup: boolean
+  setSaveBackup: (value: boolean) => void
   save: () => void
   message: (s: string) => void
 }
@@ -203,6 +207,9 @@ export function Reader({
   draft,
   setDraft,
   cancel,
+  remove,
+  saveBackup,
+  setSaveBackup,
   save,
   message,
 }: Props) {
@@ -290,6 +297,10 @@ export function Reader({
                 <Copy />
               </button>
               <span className="sep" />
+              <button type="button" className="btn delete-button" onClick={remove} disabled={busy}>
+                <Trash2 />
+                Удалить
+              </button>
               <button
                 className="btn primary"
                 onClick={() => {
@@ -311,6 +322,17 @@ export function Reader({
             <ChevronsUpDown />
             {preview ? 'К исходнику' : 'Предпросмотр'}
           </button>
+          {doc.version && (
+            <label className="copy-option">
+              <input
+                type="checkbox"
+                checked={saveBackup}
+                disabled={busy}
+                onChange={(e) => setSaveBackup(e.target.checked)}
+              />
+              Сохранить резервную копию
+            </label>
+          )}
           {!['notes', 'topics'].includes(doc.kind) && (
             <span>
               <Info />

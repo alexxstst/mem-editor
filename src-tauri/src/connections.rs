@@ -1,4 +1,4 @@
-use crate::library::{Change, Library, Result, Roots, Saved};
+use crate::library::{Change, Library, Removal, Result, Roots, Saved};
 use crate::remote::Remote;
 use crate::ssh::Machine;
 use russh::{
@@ -256,19 +256,41 @@ impl Connections {
         Ok(lib)
     }
 
+    async fn remote(connection: &Option<Direct>, profile: &Profile) -> Result<Remote> {
+        profile.validate()?;
+        if profile.auth == Auth::Auto {
+            profile.system().sftp().await
+        } else {
+            active(connection, profile)?.sftp().await
+        }
+    }
+
+    pub async fn remove(
+        &self,
+        profile: Option<Profile>,
+        target: Removal,
+    ) -> Result<Option<String>> {
+        target.validate()?;
+        let connection = self.0.lock().await;
+        if let Some(profile) = profile {
+            return Self::remote(&connection, &profile)
+                .await?
+                .remove(&target)
+                .await;
+        }
+        tokio::task::spawn_blocking(move || Roots::local()?.remove(&target))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+
     pub async fn save(&self, profile: Option<Profile>, change: Change) -> Result<Saved> {
         change.validate()?;
         let connection = self.0.lock().await;
         if let Some(profile) = profile {
-            profile.validate()?;
-            if profile.auth != Auth::Auto {
-                return active(&connection, &profile)?
-                    .sftp()
-                    .await?
-                    .save(&change)
-                    .await;
-            }
-            return profile.system().sftp().await?.save(&change).await;
+            return Self::remote(&connection, &profile)
+                .await?
+                .save(&change)
+                .await;
         }
         tokio::task::spawn_blocking(move || Roots::local()?.save(change))
             .await

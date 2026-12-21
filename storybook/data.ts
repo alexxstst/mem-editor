@@ -212,6 +212,15 @@ export function demoApi(start: Partial<Start>): StorageApi {
       current = sources.get(key(machine)) ?? (machine ? docs.slice(1, 8) : docs)
       return { warnings: [] }
     },
+    async remove(machine, target) {
+      const doc = current.find(
+        (d) => d.store === target.store && d.path === target.path && d.version === target.version,
+      )
+      if (!doc) throw new Error('Запись изменилась. Обновите список.')
+      current = current.filter((d) => d !== doc)
+      sources.set(key(machine), current)
+      return target.backup ? 'demo/backups/' + doc.path + '.bak' : null
+    },
     async save(machine, change) {
       const doc = mockDoc({ ...change, version: String(Date.now()) })
       current = [doc, ...current.filter((d) => d.id !== doc.id)]
@@ -219,7 +228,7 @@ export function demoApi(start: Partial<Start>): StorageApi {
       return {
         id: doc.id,
         version: doc.version,
-        backup: change.version ? 'demo/backups/' + doc.path : undefined,
+        backup: change.version && change.backup ? 'demo/backups/' + doc.path : undefined,
       }
     },
   }

@@ -47,7 +47,11 @@ export interface StorageApi {
   recent(forget?: ServerProfile): Promise<ServerProfile[]>
   pickKey(): Promise<string | null>
   dependencies(install: boolean): Promise<Dependency[]>
-  save(machine: Machine, change: Change): Promise<{ id: string; version: string; backup?: string }>
+  remove(machine: Machine, target: Omit<Change, 'text'> & { backup: boolean }): Promise<string | null>
+  save(
+    machine: Machine,
+    change: Change & { backup: boolean },
+  ): Promise<{ id: string; version: string; backup?: string }>
 }
 
 export const kinds = {

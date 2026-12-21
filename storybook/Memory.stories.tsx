@@ -24,3 +24,4 @@ export const Empty: Story = { name: 'Нет записей', args: { empty: true
 export const Claude: Story = { name: 'Заметки Claude Code', args: { filter: 'Claude' } }
 export const Dependencies: Story = { name: 'Зависимости', args: { dialog: 'dependencies' } }
 export const Tray: Story = { name: 'Настройки трея', args: { dialog: 'help' } }
+export const Delete: Story = { name: 'Удаление заметки', args: { dialog: 'delete' } }

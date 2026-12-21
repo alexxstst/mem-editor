@@ -124,10 +124,32 @@ pub struct Doc {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Change {
+    #[serde(default)]
+    pub backup: bool,
     pub store: Store,
     pub path: String,
     pub text: String,
     pub version: String,
+}
+
+// Удаление принимает только точную версию файла, без текста и произвольных абсолютных путей.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Removal {
+    pub store: Store,
+    pub path: String,
+    pub version: String,
+    #[serde(default)]
+    pub backup: bool,
+}
+
+impl Removal {
+    pub fn validate(&self) -> Result<()> {
+        if self.version.is_empty() || !self.store.allows(&self.path, false) {
+            return Err("Удалять можно только существующие Markdown-файлы памяти".into());
+        }
+        Ok(())
+    }
 }
 
 impl Change {

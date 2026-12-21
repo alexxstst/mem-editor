@@ -41,6 +41,7 @@ fn fixture() -> (TempDir, Roots) {
 
 fn change(doc: &Doc) -> Change {
     Change {
+        backup: true,
         store: doc.store,
         path: doc.path.clone(),
         text: "# Новая версия\n✓\n".into(),
@@ -106,6 +107,7 @@ fn creates_only_notes_and_topics_without_clobbering() {
         (Store::Grok, "workspaces/demo/topics/new.md"),
     ] {
         let create = || Change {
+            backup: false,
             store,
             path: path.into(),
             text: "# Hello".into(),
@@ -132,6 +134,7 @@ fn rejects_unsafe_destinations_and_binary_files() {
     ] {
         assert!(roots
             .save(Change {
+                backup: false,
                 store: Store::Codex,
                 path: path.into(),
                 text: String::new(),
@@ -160,6 +163,7 @@ fn refuses_linked_directories_and_files() {
     assert_eq!(roots.load().docs.len(), 12);
     assert!(roots
         .save(Change {
+            backup: false,
             store: Store::CodexV2,
             path: "extensions/ad_hoc/notes/x.md".into(),
             text: String::new(),
@@ -203,6 +207,7 @@ async fn ssh_round_trip() {
         assert!(again.unwrap_err().contains("изменился"));
     }
     let note = Change {
+        backup: false,
         store: Store::Grok,
         path: "global/topics/Проверка.md".into(),
         version: String::new(),
@@ -225,6 +230,49 @@ async fn ssh_round_trip() {
             .count(),
         3
     );
+    let current = updated
+        .docs
+        .iter()
+        .find(|d| d.path.ends_with("/Проверка.md"))
+        .unwrap();
+    let backups = || {
+        fs::read_dir("/home/memfixture/.mem-editor/backups")
+            .unwrap()
+            .count()
+    };
+    let count = backups();
+    let mut edit = change(current);
+    edit.backup = false;
+    let revised = remote.save(&edit).await.unwrap();
+    assert!(revised.backup.is_none());
+    assert!(remote.remove(&removal(current, true)).await.is_err());
+    assert!(remote
+        .remove(&removal(&revised.doc, false))
+        .await
+        .unwrap()
+        .is_none());
+    assert_eq!(backups(), count);
+    let restored = remote
+        .save(&Change {
+            path: current.path.clone(),
+            text: current.text.clone(),
+            store: current.store,
+            version: String::new(),
+            backup: false,
+        })
+        .await
+        .unwrap();
+    let copy = remote
+        .remove(&removal(&restored.doc, true))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(fs::read_to_string(copy).unwrap(), current.text);
+    assert_eq!(backups(), count + 1);
+    assert_eq!(remote.load().await.unwrap().docs.len(), 4);
+    let mut linked = removal(current, false);
+    linked.path = blocked.path;
+    assert!(remote.remove(&linked).await.is_err());
 }
 
 #[test]
@@ -237,6 +285,7 @@ fn edits_claude_without_touching_other_project_files() {
     let saved = roots.save(change(doc)).unwrap();
     assert!(saved.backup.is_some());
     let new_note = |path: &str| Change {
+        backup: false,
         store: Store::Claude,
         path: path.into(),
         text: "# Test".into(),
@@ -344,4 +393,95 @@ fn native_ssh_round_trip() {
                 assert!(updated.docs.iter().any(|d| d.text == edit.text));
             }
         })
+}
+
+fn removal(doc: &Doc, backup: bool) -> Removal {
+    Removal {
+        store: doc.store,
+        path: doc.path.clone(),
+        version: doc.version.clone(),
+        backup,
+    }
+}
+
+#[test]
+fn no_backup_by_default_for_save_and_delete() {
+    let (dir, roots) = fixture();
+    let mut catalog = Catalog::new(roots.load());
+    let doc = roots
+        .load()
+        .docs
+        .into_iter()
+        .find(|d| d.path.ends_with("notes.md"))
+        .unwrap();
+    let edit:Change=serde_json::from_value(serde_json::json!({"store":doc.store,"path":doc.path,"version":doc.version,"text":"# Обновлено"})).unwrap();
+    let saved = roots.save(edit).unwrap();
+    assert!(saved.backup.is_none());
+    catalog.update(saved.doc.clone());
+    let stale = removal(&doc, true);
+    assert!(catalog.check_removal(&stale).is_err());
+    assert!(roots.remove(&stale).is_err());
+    let target: Removal = serde_json::from_value(
+        serde_json::json!({"store":doc.store,"path":doc.path,"version":saved.doc.version}),
+    )
+    .unwrap();
+    assert!(!target.backup);
+    catalog.check_removal(&target).unwrap();
+    assert!(roots.remove(&target).unwrap().is_none());
+    catalog.remove(&target);
+    assert!(catalog.check_removal(&target).is_err());
+    assert!(!roots.claude.join(&target.path).exists());
+    assert!(!dir.path().join(".mem-editor").exists());
+    assert_eq!(roots.load().docs.len(), 11);
+}
+
+#[test]
+fn deletion_requires_valid_paths_and_backups_must_succeed_when_requested() {
+    let (dir, roots) = fixture();
+    let doc = roots
+        .load()
+        .docs
+        .into_iter()
+        .find(|d| d.path.ends_with("hello.md"))
+        .unwrap();
+    let target = removal(&doc, true);
+    for path in [
+        "../other.md",
+        "global/../outside.md",
+        "global/memory_state.sqlite",
+    ] {
+        assert!(roots
+            .remove(&Removal {
+                path: path.into(),
+                ..target.clone()
+            })
+            .is_err());
+    }
+    assert!(roots
+        .remove(&Removal {
+            version: String::new(),
+            ..target.clone()
+        })
+        .is_err());
+    assert!(!dir.path().join(".mem-editor").exists());
+    fs::write(dir.path().join(".mem-editor"), b"occupied").unwrap();
+    assert!(roots.remove(&target).is_err());
+    assert!(roots.load().docs.iter().any(|d| d.path == target.path));
+    assert!(roots.remove(&removal(&doc, false)).unwrap().is_none());
+}
+
+#[test]
+fn deletion_with_explicit_backup_keeps_original_bytes() {
+    let (_dir, roots) = fixture();
+    for doc in roots
+        .load()
+        .docs
+        .into_iter()
+        .filter(|d| d.store != Store::Claude || d.path.ends_with("notes.md"))
+    {
+        let copy = roots.remove(&removal(&doc, true)).unwrap().unwrap();
+        assert_eq!(fs::read(copy).unwrap(), b"\xef\xbb\xbf# Demo\r\nSample\r\n");
+        assert!(roots.remove(&removal(&doc, true)).is_err());
+    }
+    assert_eq!(roots.load().docs.len(), 3);
 }

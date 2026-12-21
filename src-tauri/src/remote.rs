@@ -1,6 +1,6 @@
 use crate::library::{
-    decode, hash, Change, Library, Result, Saved, Store, CONFLICT, COUNT_LIMIT, FILE_LIMIT,
-    TOTAL_LIMIT,
+    decode, hash, Change, Library, Removal, Result, Saved, Store, CONFLICT, COUNT_LIMIT,
+    FILE_LIMIT, TOTAL_LIMIT,
 };
 use futures_util::{stream, StreamExt};
 use russh_sftp::{
@@ -243,26 +243,64 @@ impl Remote {
         result
     }
 
-    pub async fn save(&self, change: &Change) -> Result<Saved> {
-        change.validate()?;
-        let root = self
-            .root(change.store)
-            .await?
-            .ok_or("Хранилище недоступно")?;
-        let new = change.version.is_empty();
+    async fn target(&self, store: Store, relative: &str, create: bool) -> Result<(String, String)> {
+        let root = self.root(store).await?.ok_or("Хранилище недоступно")?;
         let mut dir = root.clone();
-        let mut parts = change.path.split('/').peekable();
+        let mut parts = relative.split('/').peekable();
         while let Some(part) = parts.next() {
             if parts.peek().is_none() {
                 break;
             }
             dir.push('/');
             dir.push_str(part);
-            if !self.dir(&dir, new && change.store != Store::Claude).await? {
+            if !self.dir(&dir, create && store != Store::Claude).await? {
                 return Err("Каталог недоступен".into());
             }
         }
-        let path = format!("{root}/{}", change.path);
+        Ok((dir, format!("{root}/{relative}")))
+    }
+
+    async fn backup(
+        &self,
+        store: Store,
+        original: &[u8],
+        requested: bool,
+    ) -> Result<Option<String>> {
+        if !requested {
+            return Ok(None);
+        }
+        let storage = format!("{}/.mem-editor", self.home);
+        self.dir(&storage, true).await?;
+        self.dir(&format!("{storage}/backups"), true).await?;
+        let path = format!("{storage}/backups/{}-{}.bak", store.name(), Uuid::new_v4());
+        self.write_new(&path, original, 0o600).await?;
+        Ok(Some(path))
+    }
+
+    pub async fn remove(&self, target: &Removal) -> Result<Option<String>> {
+        target.validate()?;
+        let (_, path) = self.target(target.store, &target.path, false).await?;
+        let (m, original) = self.read(&path).await?;
+        if hash(&original) != target.version {
+            return Err(CONFLICT.into());
+        }
+        if m.permissions.unwrap_or(0) & 0o222 == 0 {
+            return Err("Файл доступен только для чтения".into());
+        }
+        let backup = self.backup(target.store, &original, target.backup).await?;
+        if self.read(&path).await?.1 != original {
+            return Err(CONFLICT.into());
+        }
+        self.fs.remove_file(path).await.map_err(|e| {
+            format!("SFTP · {e}. Не удалось подтвердить удаление. Обновите список.")
+        })?;
+        Ok(backup)
+    }
+
+    pub async fn save(&self, change: &Change) -> Result<Saved> {
+        change.validate()?;
+        let new = change.version.is_empty();
+        let (dir, path) = self.target(change.store, &change.path, new).await?;
         let (original, mode) = if new {
             if self.stat(&path).await?.is_some() {
                 return Err(CONFLICT.into());
@@ -285,11 +323,7 @@ impl Remote {
         self.write_new(&temp, text.as_bytes(), mode).await?;
         let result = async {
             if let Some(old) = &original {
-                let storage = format!("{}/.mem-editor", self.home);
-                self.dir(&storage, true).await?;
-                self.dir(&format!("{storage}/backups"), true).await?;
-                let backup = format!("{storage}/backups/{}-{id}.bak", change.store.name());
-                self.write_new(&backup, old, 0o600).await?;
+                let backup = self.backup(change.store, old, change.backup).await?;
                 if self.read(&path).await?.1 != *old {
                     return Err(CONFLICT.to_owned());
                 }
@@ -302,7 +336,7 @@ impl Remote {
                 {
                     return Err("Сервер SFTP не поддерживает posix-rename. Файл не изменён.".into());
                 }
-                Ok(Some(backup))
+                Ok(backup)
             } else {
                 self.fs
                     .rename(temp.as_str(), path.as_str())

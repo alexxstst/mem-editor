@@ -1,4 +1,4 @@
-use crate::{preview, Change, Doc, Info, Library, Result, Store};
+use crate::{preview, Change, Doc, Info, Library, Removal, Result, Store};
 use chrono::{SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -207,6 +207,23 @@ impl Catalog {
         }
     }
 
+    pub fn check_removal(&self, target: &Removal) -> Result<()> {
+        target.validate()?;
+        if !self.items.iter().any(|i| {
+            i.doc.store == target.store
+                && i.doc.path == target.path
+                && i.doc.version == target.version
+        }) {
+            return Err("Запись отсутствует или изменилась. Обновите список.".into());
+        }
+        Ok(())
+    }
+
+    pub fn remove(&mut self, target: &Removal) {
+        self.items
+            .retain(|d| d.doc.store != target.store || d.doc.path != target.path);
+    }
+
     pub fn update(&mut self, doc: Doc) {
         self.items
             .retain(|d| d.doc.store != doc.store || d.doc.path != doc.path);
@@ -327,6 +344,7 @@ impl Catalog {
             format!("# {title}\n\n")
         };
         let change = Change {
+            backup: false,
             store,
             path,
             text,
