@@ -138,6 +138,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             tray::hide_to_tray,
+            tray::set_minimize_to_tray,
             load_library,
             save_doc,
             search,

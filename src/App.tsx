@@ -122,6 +122,9 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
   const [trayOnClose, setTrayOnClose] = useState(
     () => !start && localStorage.getItem('trayOnClose') === 'true',
   )
+  const [trayOnMinimize, setTrayOnMinimize] = useState(
+    () => !!start || localStorage.getItem('trayOnMinimize') !== 'false',
+  )
   const [demoHidden, setDemoHidden] = useState(false)
   const [dialog, setDialog] = useState<DialogName>(start?.dialog ?? null)
   const [busy, setBusy] = useState(!start)
@@ -286,6 +289,14 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
     }
   }
 
+  useEffect(() => {
+    if (start) return
+    void invoke('set_minimize_to_tray', { enabled: trayOnMinimize }).catch((e) => notify(String(e)))
+  }, [trayOnMinimize, start])
+  function setMinimizeMode(value: boolean) {
+    setTrayOnMinimize(value)
+    if (!start) localStorage.setItem('trayOnMinimize', String(value))
+  }
   function setCloseMode(value: boolean) {
     setTrayOnClose(value)
     if (!start) localStorage.setItem('trayOnClose', String(value))
@@ -800,6 +811,14 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
           <label className="tray-pref">
             <input type="checkbox" checked={trayOnClose} onChange={(e) => setCloseMode(e.target.checked)} />
             Сворачивать в трей при закрытии окна
+          </label>
+          <label className="tray-pref">
+            <input
+              type="checkbox"
+              checked={trayOnMinimize}
+              onChange={(e) => setMinimizeMode(e.target.checked)}
+            />
+            Сворачивать в трей кнопкой «−»
           </label>
           <p>
             Ctrl+Shift+M скрывает окно. Нажмите на значок Mem Editor в трее или запустите программу ещё раз,

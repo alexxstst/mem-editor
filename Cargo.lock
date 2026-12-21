@@ -2456,11 +2456,12 @@ checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
 
 [[package]]
 name = "mem-editor"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "chrono",
  "dirs",
  "futures-util",
+ "gtk",
  "mem-editor-core",
  "rfd",
  "russh",

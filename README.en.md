@@ -29,11 +29,13 @@ Windows uses WinGet for WebView2 and Windows Capabilities for OpenSSH Client. Li
 
 ## System tray
 
-Click the down arrow next to **Mem Editor**, or press **Ctrl+Shift+M** in the editor. The window hides with your draft intact. Click the tray icon, select **Показать Mem Editor** from the tray menu, or launch the program again to restore the window.
+By default the standard **−** button minimizes the window to the system tray. To use the taskbar, open **? → Настройки и справка** and clear **Сворачивать в трей кнопкой «−»**.
+
+The down arrow next to **Mem Editor** and **Ctrl+Shift+M** always request the tray. The window hides with your draft intact. Click the tray icon, select **Показать Mem Editor** from the tray menu, or launch the program again to restore the window.
 
 By default, the close button exits the application. Open **? → Настройки и справка** and enable **Сворачивать в трей при закрытии окна** to hide the window on close instead. This setting persists locally. Choose **Выйти** from the tray menu or **Выйти из приложения** in settings to quit. The editor asks before discarding unsaved changes.
 
-On Linux, use a panel with StatusNotifier support. If the panel is unavailable, the window stays open and close-to-tray is turned off.
+On Linux, use a panel with StatusNotifier support. If that panel is unavailable, **−** minimizes normally. An explicit request to hide in the tray keeps the window open and turns off close-to-tray.
 
 ## What you can edit
 

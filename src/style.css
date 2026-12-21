@@ -1309,6 +1309,9 @@ fieldset {
   font-weight: 550;
   cursor: pointer;
 }
+.tray-pref + .tray-pref {
+  margin-top: 12px;
+}
 .tray-pref input {
   width: 17px;
   height: 17px;

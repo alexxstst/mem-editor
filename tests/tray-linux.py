@@ -52,6 +52,12 @@ def visible():
                           stdout=subprocess.DEVNULL).returncode == 0
 
 
+def managed(window):
+    # После обычного сворачивания окно остаётся в списке окон Openbox.
+    clients = subprocess.check_output(['xprop', '-root', '_NET_CLIENT_LIST'], text=True)
+    return hex(int(window)) in clients.replace(',', ' ').split()
+
+
 def hide():
     subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+shift+m'], check=True)
 
@@ -75,6 +81,12 @@ def check(program):
             menu = dbus.Interface(bus.get_object(panel.address[0], menu_path), 'com.canonical.dbusmenu')
             _, layout = menu.GetLayout(0, -1, dbus.Array([], signature='s'))
             ids = {str(entry[1].get('label')): entry[0] for entry in layout[2]}
+            window = subprocess.check_output(['xdotool', 'getactivewindow'], text=True).strip()
+            assert managed(window)
+            subprocess.run(['xdotool', 'windowminimize', window], check=True)
+            wait_for(lambda: not visible() and not managed(window), 'system minimize to tray')
+            item.Activate(0, 0, dbus_interface='org.kde.StatusNotifierItem')
+            wait_for(lambda: visible() and managed(window), 'restore after system minimize')
             hide()
             wait_for(lambda: not visible(), 'hidden')
             item.Activate(0, 0, dbus_interface='org.kde.StatusNotifierItem')
@@ -105,7 +117,13 @@ def check(program):
             time.sleep(2.5)
             assert visible(), 'window hidden without an active panel'
             print('OK unavailable panel', flush=True)
+            subprocess.run(['xdotool', 'windowminimize', window], check=True)
+            wait_for(lambda: not visible(), 'ordinary minimize without tray panel')
+            time.sleep(2.5)
+            assert managed(window), 'minimized window disappeared from task list'
             panel.enabled = True
+            subprocess.run(['xdotool', 'windowactivate', window], check=True)
+            wait_for(visible, 'restore from task list')
             hide()
             wait_for(lambda: not visible(), 'hidden before quit')
             menu.Event(ids['Выйти'], 'clicked', dbus.Int32(0), dbus.UInt32(0))

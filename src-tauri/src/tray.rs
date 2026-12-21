@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -6,15 +7,82 @@ use tauri::{
 
 const ID: &str = "mem-editor";
 
+pub struct MinimizeToTray(AtomicBool);
+
+#[tauri::command]
+pub fn set_minimize_to_tray(state: tauri::State<'_, MinimizeToTray>, enabled: bool) {
+    state.0.store(enabled, Ordering::Relaxed);
+}
+
+// Системная кнопка сворачивания приходит через менеджер окон, минуя WebView.
+fn minimized(app: &AppHandle) {
+    if !app.state::<MinimizeToTray>().0.load(Ordering::Relaxed) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if app.tray_by_id(ID).is_none() {
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        if !panel_available().await {
+            // Обычное сворачивание остаётся доступным на рабочем столе без панели трея.
+            return;
+        }
+        // За время проверки панели пользователь уже мог развернуть приложение.
+        if let Some(window) = app.get_webview_window("main") {
+            if app.state::<MinimizeToTray>().0.load(Ordering::Relaxed)
+                && window.is_minimized().unwrap_or(false)
+            {
+                let _ = window.hide();
+            }
+        }
+    });
+}
+
+fn watch_minimize(app: &AppHandle) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Ok(());
+    };
+    let handle = app.clone();
+    #[cfg(target_os = "linux")]
+    {
+        use gtk::{gdk::WindowState, glib::Propagation, prelude::WidgetExt};
+        window
+            .gtk_window()?
+            .connect_window_state_event(move |_, event| {
+                if event.changed_mask().contains(WindowState::ICONIFIED)
+                    && event.new_window_state().contains(WindowState::ICONIFIED)
+                {
+                    minimized(&handle);
+                }
+                Propagation::Proceed
+            });
+    }
+    #[cfg(not(target_os = "linux"))]
+    window.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Resized(size) if size.width == 0 || size.height == 0)
+        {
+            minimized(&handle);
+        }
+    });
+    Ok(())
+}
+
 pub fn restore(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        // GTK повторно присылает ICONIFIED, если показать ещё свёрнутое окно.
+        #[cfg(target_os = "linux")]
+        let _ = window.unminimize();
         let _ = window.show();
+        #[cfg(not(target_os = "linux"))]
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
 }
 
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
+    app.manage(MinimizeToTray(AtomicBool::new(true)));
     let open = MenuItem::with_id(app, "tray-open", "Показать Mem Editor", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "tray-quit", "Выйти", true, None::<&str>)?;
@@ -51,7 +119,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             _ => {}
         })
         .build(app)?;
-    Ok(())
+    watch_minimize(app)
 }
 
 // В Linux значок может зарегистрироваться в D-Bus даже без панели, которая его показывает.
@@ -124,8 +192,31 @@ fn windows_tray_round_trip() {
             assert!(!window.is_visible().unwrap());
             restore(app);
             assert!(window.is_visible().unwrap());
-            window.destroy().unwrap();
-            app.exit(0);
+            // Оставляем цикл обработки системных событий свободным для WM_SIZE.
+            let handle = app.clone();
+            std::thread::spawn(move || {
+                let check = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let wait = |condition: &dyn Fn() -> bool| {
+                        for _ in 0..60 {
+                            if condition() {
+                                return;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(50));
+                        }
+                        panic!("Окно не перешло в ожидаемое состояние");
+                    };
+                    window.minimize().unwrap();
+                    wait(&|| !window.is_visible().unwrap());
+                    restore(&handle);
+                    wait(&|| window.is_visible().unwrap() && !window.is_minimized().unwrap());
+                    set_minimize_to_tray(handle.state(), false);
+                    window.minimize().unwrap();
+                    wait(&|| window.is_minimized().unwrap());
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    assert!(window.is_visible().unwrap());
+                }));
+                handle.exit(if check.is_ok() { 0 } else { 1 });
+            });
         }
     });
     assert_eq!(code, 0);

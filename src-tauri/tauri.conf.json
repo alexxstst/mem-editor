@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Mem Editor",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "identifier": "io.github.alexxstst.mem-editor",
   "build": {
     "beforeDevCommand": "npm run dev",
