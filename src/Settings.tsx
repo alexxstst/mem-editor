@@ -227,7 +227,9 @@ export function ConnectionsDialog({ api, machine, demo, busy, close, warning, lo
                 ? 'Используется OpenSSH с настройками и ключами текущего пользователя.'
                 : 'Используйте адрес сервера и логин. Пароли в истории не сохраняются.'}
           </p>
-          {!demo && <p>Для подключения нужен проверенный ключ сервера в known_hosts и Python 3 на Linux.</p>}
+          {!demo && (
+            <p>Для подключения нужен проверенный ключ сервера в known_hosts и подсистема SFTP на Linux.</p>
+          )}
           {error && <div role="alert">{error}</div>}
           {warning}
           <div className="actions">

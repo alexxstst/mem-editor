@@ -1,13 +1,9 @@
-import type { Doc, Library, StorageApi, Machine } from '../src/model'
-import { idOf } from '../src/model'
+import type { Doc, StorageApi, Machine, Store } from '../src/model'
+import type { Start } from '../src/App'
+import { mockDoc, mockSearch, mockFormat, metadata } from './mock'
 
-const item = (store: Doc['store'], path: string, age: number, text: string): Doc => ({
-  store,
-  path,
-  text,
-  version: 'demo',
-  modified: Date.now() - age * 60_000,
-})
+const item = (store: Store, path: string, age: number, text: string): Doc =>
+  mockDoc({ store, path, text, version: 'demo' }, Date.now() - age * 60_000)
 
 const docs = [
   item(
@@ -158,25 +154,39 @@ atlas/
   item('claude', 'CLAUDE.md', 580, '# Общие инструкции Claude\n\nОбъясняйте изменения на русском языке.'),
   item('memories_v2', 'rollout_summaries/routes.md', 9000, '# Экспорт маршрутов\n\nДобавили экспорт в GPX.'),
 ]
-export const initial: Library = {
-  docs,
-  stores: ['memories', 'memories_v2', 'memory-v2', 'claude'],
-  warnings: [],
-}
-export const starred = [idOf(docs[0]), idOf(docs[2]), idOf(docs[5])]
 
-export function demoApi(): StorageApi {
+export const starred = [docs[0].id, docs[2].id, docs[5].id]
+export function demoApi(start: Partial<Start>): StorageApi {
   let history: NonNullable<Machine>[] = [
     { host: 'dev@atlas.local', auth: 'key', keyPath: '/home/dev/.ssh/id_ed25519' },
     { host: 'qa@orbit.local', port: 2200, auth: 'password' },
   ]
   let installed = false
-  const sources = new Map<string, Library>()
+
+  const sources = new Map<string, Doc[]>()
   const key = (machine: Machine) => JSON.stringify(machine)
-  function load(machine: Machine) {
-    return sources.get(key(machine)) ?? (machine ? { ...initial, docs: docs.slice(1, 8) } : initial)
-  }
+  let current = start.empty ? [] : docs
   return {
+    async search(query) {
+      return mockSearch(current, query)
+    },
+    async draft(folder, title) {
+      const [store, ...parts] = folder.split('/')
+      const text =
+        store === 'claude'
+          ? '---\nname: ' + title + '\ndescription: ' + title + '\ntype: project\n---\n\n'
+          : '# ' + title + '\n\n'
+      return mockDoc({
+        store: store as Store,
+        path: parts.join('/') + '/' + title + '.md',
+        text,
+        version: '',
+      })
+    },
+    async preview(store, _, text) {
+      return metadata(store, text)
+    },
+    format: mockFormat,
     async recent(forget) {
       if (forget) history = history.filter((p) => p.host !== forget.host || p.port !== forget.port)
       return [...history]
@@ -199,16 +209,18 @@ export function demoApi(): StorageApi {
     async load(machine, secret) {
       if (machine && secret !== undefined)
         history = [machine, ...history.filter((p) => p.host !== machine.host || p.port !== machine.port)]
-      return load(machine)
+      current = sources.get(key(machine)) ?? (machine ? docs.slice(1, 8) : docs)
+      return { warnings: [] }
     },
     async save(machine, change) {
-      const library = load(machine)
-      const doc = { ...change, modified: Date.now(), version: 'next' }
-      sources.set(key(machine), {
-        ...library,
-        docs: [doc, ...library.docs.filter((d) => idOf(d) !== idOf(doc))],
-      })
-      return { doc, backup: change.version ? 'demo/backups/' + doc.path : undefined }
+      const doc = mockDoc({ ...change, version: String(Date.now()) })
+      current = [doc, ...current.filter((d) => d.id !== doc.id)]
+      sources.set(key(machine), current)
+      return {
+        id: doc.id,
+        version: doc.version,
+        backup: change.version ? 'demo/backups/' + doc.path : undefined,
+      }
     },
   }
 }

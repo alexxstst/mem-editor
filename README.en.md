@@ -2,7 +2,7 @@
 
 [Русский](README.md) · [English](README.en.md)
 
-Read, search and edit the Markdown memories of **Codex, Claude Code and Grok Build**. This Tauri 2 desktop application uses Rust, React and TypeScript. It runs locally on Windows and Linux and can also open a Linux home directory over SSH. The current interface is in Russian.
+Read, search and edit the Markdown memories of **Codex, Claude Code and Grok Build**. The editor is written in Rust with a React and TypeScript interface hosted by Tauri 2. It runs locally on Windows and Linux and can also open a Linux home directory over SSH. The current interface is in Russian.
 
 [Windows x64 ZIP](https://github.com/alexxstst/mem-editor/releases/latest/download/mem-editor-windows-x64.zip) · [Linux x64 tar.gz](https://github.com/alexxstst/mem-editor/releases/latest/download/mem-editor-linux-x64.tar.gz) · [Release notes and checksums](https://github.com/alexxstst/mem-editor/releases/latest)
 
@@ -25,7 +25,7 @@ The package icon in the lower left opens the dependency checker. Click **Уст�
 | Linux desktop | `sh dependencies.sh --check` | `sh dependencies.sh --install` |
 | Remote Linux server | `sh dependencies.sh --server --check` | `sh dependencies.sh --server --install` |
 
-Windows uses WinGet for WebView2 and Windows Capabilities for OpenSSH Client. Linux supports apt, dnf, pacman and zypper. Installation may require administrator approval. For a remote server, copy `dependencies.sh` from either archive to the server and run it there. Server mode checks Python 3.8+ only. SSH access must already be configured.
+Windows uses WinGet for WebView2 and Windows Capabilities for OpenSSH Client. Linux supports apt, dnf, pacman and zypper. Installation may require administrator approval. For a remote server, copy `dependencies.sh` from either archive to the server and run it there. Server mode looks for the SFTP executable or a readable `internal-sftp` configuration and can install a missing package. Configure SSH and SFTP access separately.
 
 ## System tray
 
@@ -40,7 +40,7 @@ On Linux, use a panel with StatusNotifier support. If the panel is unavailable, 
 | Agent | Location |
 | --- | --- |
 | Codex | `$CODEX_HOME/memories/` and `$CODEX_HOME/memories_v2/`, with `~/.codex` as the default home |
-| Claude Code | `~/.claude/projects/<id>/memory/` and `~/.claude/CLAUDE.md`. Respects `CLAUDE_CONFIG_DIR` |
+| Claude Code | `~/.claude/projects/<id>/memory/` and `~/.claude/CLAUDE.md`. Respects `CLAUDE_CONFIG_DIR` locally |
 | Grok Build | `~/.grok/memory-v2/global/` and `~/.grok/memory-v2/workspaces/<id>/` |
 
 Use **Все записи** to search the entire library or pick an agent and scope. Ctrl+K or Ctrl+F searches titles, paths and source text. Use the arrows above the document to move between visible matches. **Изменить** opens the Markdown source, including Claude note metadata. Use Ctrl+B or Ctrl+I for formatting, **Предпросмотр** for preview and Ctrl+S to save. Esc cancels an edit or clears the search. Use **+** to create a note or topic.
@@ -57,13 +57,21 @@ Click **Этот компьютер** and pick one of three authentication metho
 - **Ключ** connects directly with the host address, username, port and a local private key file. Enter the key passphrase if required.
 - **Пароль** connects directly with a username and password. The server must support SSH password authentication.
 
-Direct connections use a Rust SSH client, default to port 22, and reuse the authenticated connection. SSH config and interactive MFA prompts are not supported in these two modes. A [Python helper](src-tauri/src/remote.py) runs on the remote host over standard input. No remote service is installed. Memory files are transferred to the desktop for browsing and search. Backups remain on the host.
+Direct connections use a Rust SSH client, default to port 22, and reuse the authenticated connection. SSH config and interactive MFA prompts are not supported in these two modes. All three modes use the [Rust SFTP client](src-tauri/src/remote.rs). No scripts run on the server. Replacing an existing document requires the OpenSSH `posix-rename@openssh.com` extension. If unavailable, the editor reports an error and keeps the original file intact. The editor reads documents into desktop memory for browsing and search. Backups remain on the host.
+
+Remote sessions look for `.codex`, `.grok` and `.claude` under the SFTP starting directory. SFTP cannot read a remote shell’s `CODEX_HOME` or `CLAUDE_CONFIG_DIR`. The library scan timeout is three minutes.
 
 Select a recent host to refill the connection form. Use the × button to forget it. The last 20 successful profiles are stored locally in `~/.mem-editor/servers.json`. Only the address, username, port, authentication method and optional key path are saved. Passwords, key passphrases and private key contents are excluded.
 
 ## Limits
 
 The library accepts UTF-8 Markdown up to 4 MiB per file, 32 MiB total and 5,000 documents. Text over 350,000 characters is shown as source. Navigation highlights up to 500 matches per document. Mixed line endings are normalized to CRLF. Atomic replacement can affect custom file permissions. After a network interruption, preserve your draft and reload before retrying a save.
+
+## Architecture
+
+The [Cargo workspace](Cargo.toml) contains the [Rust editor library](crates/editor/src) and the [Tauri desktop application](src-tauri/src/main.rs). The library handles indexing, search, filters, sorting, new drafts, Claude metadata and Markdown formatting. Run `cargo test --locked -p mem-editor-core` to test it independently of the desktop runtime.
+
+The application handles local files, SSH, conflict checks, backups and the system tray. The [React UI](src/App.tsx) receives excerpts and the selected document from the in-memory Rust index. React handles input, Markdown rendering, themes and keyboard shortcuts. [Storybook fixtures](storybook/mock.ts) simulate the native commands without accessing your files.
 
 ## Build and test
 
@@ -82,7 +90,7 @@ npm run storybook
 npm run build-storybook
 npx playwright install chromium
 npm test
-cargo test --locked --manifest-path src-tauri/Cargo.toml
+cargo test --locked --workspace
 ```
 
-The [local Storybook](http://127.0.0.1:6006/?path=/story/mem-editor--light) uses fictional data and simulated SSH and package installation. Run optional SSH tests only in a fresh disposable Linux container with OpenSSH Server, Python, OpenSSL and Tauri build dependencies. Run `sh tests/ssh-fixture.sh` as root inside the container, then `cargo test --manifest-path src-tauri/Cargo.toml ssh_round_trip -- --ignored --test-threads=1`. The fixture creates a temporary user, keys and a loopback-only SSH server.
+The [local Storybook](http://127.0.0.1:6006/?path=/story/mem-editor--light) uses fictional data and simulated SSH and package installation. Run optional SSH tests only in a fresh disposable Linux container with OpenSSH Server, SFTP, OpenSSL and Tauri build dependencies. Run `sh tests/ssh-fixture.sh` as root inside the container, then `cargo test -p mem-editor ssh_round_trip -- --ignored --test-threads=1`. The fixture creates a temporary user, keys and a loopback-only SSH server.

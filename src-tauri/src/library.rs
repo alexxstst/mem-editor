@@ -1,130 +1,12 @@
-use serde::{Deserialize, Serialize};
+pub use mem_editor_core::{
+    Change, Doc, Library, Result, Saved, Store, CONFLICT, COUNT_LIMIT, FILE_LIMIT, TOTAL_LIMIT,
+};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use tempfile::NamedTempFile;
-
-const FILE_LIMIT: usize = 4 * 1024 * 1024;
-const TOTAL_LIMIT: usize = 32 * 1024 * 1024;
-const COUNT_LIMIT: usize = 5000;
-const CONFLICT: &str = "Файл изменился на диске. Скопируйте свой черновик и обновите список.";
-pub type Result<T> = std::result::Result<T, String>;
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub enum Store {
-    #[serde(rename = "memories")]
-    Codex,
-    #[serde(rename = "memories_v2")]
-    CodexV2,
-    #[serde(rename = "memory-v2")]
-    Grok,
-    #[serde(rename = "claude")]
-    Claude,
-}
-
-impl Store {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Codex => "memories",
-            Self::CodexV2 => "memories_v2",
-            Self::Grok => "memory-v2",
-            Self::Claude => "claude",
-        }
-    }
-
-    // Не показываем инструкции расширений, внутренние базы, историю чатов и репозитории.
-    fn allows(self, path: &str, new_file: bool) -> bool {
-        let parts: Vec<_> = path.split('/').collect();
-        if parts.len() > 14
-            || !path.ends_with(".md")
-            || parts.iter().any(|s| {
-                s.is_empty()
-                    || s.starts_with('.')
-                    || s.ends_with([' ', '.'])
-                    || s.chars()
-                        .any(|c| c.is_control() || "\\:*?\"<>|".contains(c))
-            })
-        {
-            return false;
-        }
-        match self {
-            Self::Claude => match parts.as_slice() {
-                ["CLAUDE.md"] => !new_file,
-                ["projects", _, "memory", name] => {
-                    !new_file || !name.eq_ignore_ascii_case("MEMORY.md")
-                }
-                ["projects", _, "memory", _, _, ..] => !new_file,
-                _ => false,
-            },
-            Self::Grok => {
-                let tail = match parts.as_slice() {
-                    ["global", rest @ ..] | ["workspaces", _, rest @ ..] => rest,
-                    _ => return false,
-                };
-                matches!(tail, ["topics", _])
-                    || (!new_file
-                        && matches!(
-                            tail,
-                            ["MEMORY.md"] | ["topics" | "observations" | "archive", _, ..]
-                        ))
-            }
-            _ => {
-                matches!(parts.as_slice(), ["extensions", "ad_hoc", "notes", _])
-                    || (!new_file
-                        && matches!(
-                            parts.as_slice(),
-                            ["memory_summary.md" | "MEMORY.md" | "raw_memories.md"]
-                                | ["skills" | "rollout_summaries", _, ..]
-                        ))
-            }
-        }
-    }
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct Doc {
-    pub store: Store,
-    pub path: String,
-    pub text: String,
-    pub version: String,
-    pub modified: u64,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct Change {
-    pub store: Store,
-    pub path: String,
-    pub text: String,
-    pub version: String,
-}
-
-impl Change {
-    pub fn validate(&self) -> Result<()> {
-        if !self.store.allows(&self.path, self.version.is_empty()) {
-            return Err("Недопустимый путь к записи памяти".into());
-        }
-        if self.text.len() > FILE_LIMIT || self.text.contains('\0') {
-            return Err("Нужен текст UTF-8 без NUL размером до 4 МиБ".into());
-        }
-        Ok(())
-    }
-}
-
-#[derive(Debug, Default, Serialize, Deserialize)]
-pub struct Library {
-    pub stores: Vec<Store>,
-    pub roots: std::collections::BTreeMap<String, String>,
-    pub docs: Vec<Doc>,
-    pub warnings: Vec<String>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct Saved {
-    pub doc: Doc,
-    pub backup: Option<String>,
-}
 
 pub struct Roots {
     pub home: PathBuf,
@@ -165,7 +47,7 @@ impl Roots {
     pub fn load(&self) -> Library {
         let mut library = Library::default();
         let mut bytes = 0;
-        for store in [Store::Codex, Store::CodexV2, Store::Grok, Store::Claude] {
+        for store in Store::ALL {
             let root = self.root(store);
             match fs::symlink_metadata(&root) {
                 Ok(m) if m.is_dir() && !linked(&m) => {
@@ -206,18 +88,7 @@ impl Roots {
             }
             Some(prior)
         };
-        let mut text = change.text.replace("\r\n", "\n");
-        if let Some(original) = &old {
-            if original.windows(2).any(|s| s == b"\r\n") {
-                text = text.replace('\n', "\r\n");
-            }
-            if original.starts_with(b"\xef\xbb\xbf") {
-                text.insert(0, '\u{feff}');
-            }
-        }
-        if text.len() > FILE_LIMIT {
-            return Err("Размер файла с переводами строк превышает 4 МиБ".into());
-        }
+        let text = change.encode(old.as_deref())?;
         let mut tmp = NamedTempFile::new_in(&dir).map_err(message)?;
         tmp.write_all(text.as_bytes()).map_err(message)?;
         if !new_file {
@@ -299,7 +170,7 @@ pub(crate) fn checked_dir(dir: &Path, create: bool) -> Result<PathBuf> {
     Ok(dir.to_owned())
 }
 
-fn hash(bytes: &[u8]) -> String {
+pub(crate) fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
@@ -321,16 +192,20 @@ fn read(path: &Path) -> Result<Vec<u8>> {
 }
 
 fn document(store: Store, relative: &str, path: &Path, bytes: &[u8]) -> Result<Doc> {
-    let text = std::str::from_utf8(bytes).map_err(|_| "Нужна кодировка UTF-8")?;
-    if text.contains('\0') {
-        return Err("Двоичный файл".into());
-    }
     let modified = fs::metadata(path)
         .and_then(|m| m.modified())
         .map_err(message)?
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64;
+    decode(store, relative, bytes, modified)
+}
+
+pub(crate) fn decode(store: Store, relative: &str, bytes: &[u8], modified: u64) -> Result<Doc> {
+    let text = std::str::from_utf8(bytes).map_err(|_| "Нужна кодировка UTF-8")?;
+    if text.contains('\0') {
+        return Err("Двоичный файл".into());
+    }
     Ok(Doc {
         store,
         path: relative.into(),
@@ -384,10 +259,7 @@ fn scan(store: Store, dir: &Path, prefix: &str, bytes: &mut usize, library: &mut
         if linked(&m) {
             continue;
         }
-        if store == Store::Claude && m.is_dir() && rel == "CLAUDE.md" {
-            continue;
-        }
-        if m.is_dir() && rel.matches('/').count() < 13 {
+        if m.is_dir() && store.enter(&rel) {
             scan(store, &path, &format!("{rel}/"), bytes, library);
         } else if m.is_file() && store.allows(&rel, false) {
             if library.docs.len() >= COUNT_LIMIT || *bytes as u64 + m.len() > TOTAL_LIMIT as u64 {

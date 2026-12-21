@@ -7,6 +7,10 @@ createRoot(document.getElementById('root')!).render(
   <App
     api={{
       load: (machine, secret) => invoke('load_library', { machine, secret }),
+      search: (query) => invoke('search', { query }),
+      draft: (folder, title) => invoke('create_draft', { folder, title }),
+      preview: (store, path, text) => invoke('preview', { store, path, text }),
+      format: (edit, format) => invoke('format_text', { ...edit, format }),
       recent: (forget) => invoke('recent_servers', { forget }),
       pickKey: () => invoke('choose_identity'),
       dependencies: (install) => invoke('dependencies', { install }),

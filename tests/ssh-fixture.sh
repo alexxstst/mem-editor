@@ -1,5 +1,5 @@
 #!/bin/sh
-# Запуск только в свежем одноразовом контейнере с openssh-server и Python 3.
+# Запуск только в свежем одноразовом контейнере с openssh-server и SFTP.
 set -eu
 test -f /.dockerenv
 test "$(id -u)" = 0
@@ -25,6 +25,7 @@ done
 mkdir -p .claude/projects/demo/memory
 printf '# Claude\n' > .claude/projects/demo/memory/note.md
 printf 'private\n' > .claude/projects/demo/ignored.md
+ln -s /home/memfixture/.claude/projects/demo/ignored.md .grok/memory-v2/global/topics/linked.md
 chown -R memfixture:memfixture .ssh .codex .grok .claude
 ssh-keygen -A
 printf '[127.0.0.1]:2222 ' > /root/.ssh/known_hosts

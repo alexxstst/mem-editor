@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -23,18 +24,15 @@ import {
   ChevronsUpDown,
 } from 'lucide-react'
 import {
-  agentOf,
   baseName,
   dateLabel,
   displayPath,
-  idOf,
-  noteInfo,
-  kindOf,
   kinds,
   scopeName,
-  scopeOf,
-  titleOf,
   type Doc,
+  type Format,
+  type Info as Metadata,
+  type StorageApi,
 } from './model'
 import { Brand, FileIcon } from './icons'
 
@@ -69,7 +67,7 @@ function Preview({ doc, query }: { doc: Doc; query: string }) {
   const ref = useRef<HTMLElement>(null)
   const [index, setIndex] = useState(0)
   const [hits, setHits] = useState(0)
-  const info = useMemo(() => noteInfo(doc), [doc])
+  const info = doc.info
   const md = useMemo(
     () =>
       doc.text.length > 350000 ? (
@@ -84,10 +82,10 @@ function Preview({ doc, query }: { doc: Doc; query: string }) {
             img: ({ alt }) => <span>{alt}</span>,
           }}
         >
-          {info.body.replace(/^# ([^\n]+)\n?/, (match, name) => (name === titleOf(doc) ? '' : match))}
+          {doc.text.slice(info.bodyStart)}
         </Markdown>
       ),
-    [doc.text],
+    [doc.text, info.bodyStart],
   )
   useEffect(() => {
     const root = ref.current!
@@ -147,16 +145,16 @@ function Preview({ doc, query }: { doc: Doc; query: string }) {
       )}
       <article ref={ref}>
         <div className="prose">
-          <h1>{titleOf(doc)}</h1>
+          <h1>{info.title}</h1>
           <div className="byline">
             <span>
-              <Brand agent={agentOf(doc)} />
-              {agentOf(doc)}
+              <Brand agent={doc.agent} />
+              {doc.agent}
             </span>
             <i />
             <span>
-              <FileIcon kind={kindOf(doc)} />
-              {kinds[kindOf(doc)]}
+              <FileIcon kind={doc.kind} />
+              {kinds[doc.kind]}
             </span>
             <i />
             <span>
@@ -178,6 +176,7 @@ function Preview({ doc, query }: { doc: Doc; query: string }) {
 }
 
 type Props = {
+  api: StorageApi
   root?: string
   backup: { previous: string; path: string } | null
   doc: Doc
@@ -193,6 +192,7 @@ type Props = {
 }
 
 export function Reader({
+  api,
   doc,
   root,
   backup,
@@ -207,25 +207,42 @@ export function Reader({
   message,
 }: Props) {
   const editor = useRef<HTMLTextAreaElement>(null)
-  function format(prefix: string, suffix: string) {
+  async function format(action: Format) {
     const area = editor.current
     if (!area || draft === null || busy) return
+    const start = area.selectionStart
     const end = area.selectionEnd
-    const start = suffix ? area.selectionStart : draft.lastIndexOf('\n', area.selectionStart - 1) + 1
-    const source = draft.slice(start, end)
-    const content = suffix
-      ? prefix + source + suffix
-      : source
-          .split('\n')
-          .map((line) => prefix + line)
-          .join('\n')
-    area.focus()
-    area.setRangeText(content, start, end, 'select')
-    area.setSelectionRange(start + prefix.length, start + content.length - suffix.length)
-    setDraft(area.value)
+    try {
+      const result = await api.format({ text: draft, start, end }, action)
+      if (
+        editor.current !== area ||
+        area.value !== draft ||
+        area.selectionStart !== start ||
+        area.selectionEnd !== end
+      )
+        return
+      flushSync(() => setDraft(result.text))
+      area.focus()
+      area.setSelectionRange(result.start, result.end)
+    } catch (e) {
+      message(String(e))
+    }
   }
   const editing = draft !== null
-  const [preview, setPreview] = useState(false)
+  const [preview, setPreview] = useState<Metadata | null>(null)
+  async function togglePreview() {
+    if (preview || draft === null) {
+      setPreview(null)
+      return
+    }
+    const area = editor.current
+    try {
+      const meta = await api.preview(doc.store, doc.path, draft)
+      if (area && editor.current === area && area.value === draft) setPreview(meta)
+    } catch (e) {
+      message(String(e))
+    }
+  }
   const path = displayPath(doc, root)
   async function copy(value: string) {
     try {
@@ -239,8 +256,8 @@ export function Reader({
     <section className="reader">
       <header className="toolbar">
         <div className="crumbs" title={path}>
-          <Brand agent={agentOf(doc)} />
-          <b>{scopeName(scopeOf(doc))}</b>
+          <Brand agent={doc.agent} />
+          <b>{scopeName(doc.scope)}</b>
           <ChevronRight />
           <span>{baseName(doc.path)}</span>
         </div>
@@ -276,7 +293,7 @@ export function Reader({
               <button
                 className="btn primary"
                 onClick={() => {
-                  setPreview(false)
+                  setPreview(null)
                   setDraft(doc.text)
                 }}
                 disabled={busy}
@@ -290,14 +307,14 @@ export function Reader({
       </header>
       {editing && (
         <div className="edit-options">
-          <button onClick={() => setPreview(!preview)}>
+          <button onClick={togglePreview}>
             <ChevronsUpDown />
             {preview ? 'К исходнику' : 'Предпросмотр'}
           </button>
-          {!['notes', 'topics'].includes(kindOf(doc)) && (
+          {!['notes', 'topics'].includes(doc.kind) && (
             <span>
               <Info />
-              {kindOf(doc) === 'instructions'
+              {doc.kind === 'instructions'
                 ? 'Правила для всех проектов Claude'
                 : 'Агент может перезаписать этот файл'}
             </span>
@@ -309,21 +326,21 @@ export function Reader({
           <div className="format" role="toolbar" aria-label="Форматирование">
             {(
               [
-                ['Заголовок', Heading2, '## ', ''],
-                ['Полужирный', Bold, '**', '**'],
-                ['Курсив', Italic, '*', '*'],
-                ['Код', Code, '`', '`'],
-                ['Список', List, '- ', ''],
-                ['Цитата', Quote, '> ', ''],
+                ['Заголовок', Heading2, 'heading'],
+                ['Полужирный', Bold, 'bold'],
+                ['Курсив', Italic, 'italic'],
+                ['Код', Code, 'code'],
+                ['Список', List, 'list'],
+                ['Цитата', Quote, 'quote'],
               ] as const
-            ).map(([label, Icon, before, after]) => (
+            ).map(([label, Icon, action]) => (
               <button
                 type="button"
                 disabled={busy}
                 title={label}
                 key={label}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => format(before, after)}
+                onClick={() => void format(action)}
               >
                 <Icon />
               </button>
@@ -335,8 +352,7 @@ export function Reader({
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyB' || e.code === 'KeyI')) {
                 e.preventDefault()
-                const p = e.code === 'KeyB' ? '**' : '*'
-                format(p, p)
+                void format(e.code === 'KeyB' ? 'bold' : 'italic')
               }
             }}
             className="editor"
@@ -350,8 +366,8 @@ export function Reader({
         </>
       ) : (
         <Preview
-          key={idOf(doc) + doc.version + '#' + query}
-          doc={editing ? { ...doc, text: draft } : doc}
+          key={doc.id + doc.version + '#' + query}
+          doc={editing && preview ? { ...doc, text: draft, info: preview } : doc}
           query={editing ? '' : query}
         />
       )}
@@ -363,7 +379,7 @@ export function Reader({
           </button>
           <button
             onClick={() => {
-              setPreview(false)
+              setPreview(null)
               setDraft(backup.previous)
             }}
             disabled={busy}

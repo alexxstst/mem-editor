@@ -1,11 +1,11 @@
 use crate::library::{Change, Library, Result, Roots, Saved};
-use crate::ssh::{Machine, Reply, OUTPUT_LIMIT, SCRIPT};
+use crate::remote::Remote;
+use crate::ssh::Machine;
 use russh::{
     client,
     keys::{self, PrivateKeyWithHashAlg, PublicKeyOrCertificate},
-    ChannelMsg,
 };
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -199,64 +199,13 @@ impl Direct {
         Ok(Self { profile, ssh })
     }
 
-    async fn exchange(&self, payload: Vec<u8>) -> Result<Vec<u8>> {
-        let mut channel = self.ssh.channel_open_session().await.map_err(transport)?;
+    pub async fn sftp(&self) -> Result<Remote> {
+        let channel = self.ssh.channel_open_session().await.map_err(transport)?;
         channel
-            .exec(
-                true,
-                format!(
-                    "python3 -I -c 'import sys;exec(sys.stdin.buffer.read({}))'",
-                    SCRIPT.len()
-                ),
-            )
+            .request_subsystem(true, "sftp")
             .await
             .map_err(transport)?;
-        channel.data_bytes(payload).await.map_err(transport)?;
-        channel.eof().await.map_err(transport)?;
-        let mut output = Vec::new();
-        let mut status = None;
-        while let Some(message) = channel.wait().await {
-            match message {
-                ChannelMsg::Data { data } => {
-                    if (output.len() + data.len()) as u64 > OUTPUT_LIMIT {
-                        return Err("Ответ сервера слишком большой".into());
-                    }
-                    output.extend_from_slice(&data);
-                }
-                ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status),
-                ChannelMsg::Failure => return Err("Сервер не разрешил запуск обработчика".into()),
-                _ => {}
-            }
-        }
-        match status {
-            Some(0)=>Ok(output),
-            Some(127)=>Err("На сервере нужен Python 3. Откройте раздел «Зависимости».".into()),
-            _=>Err("Сервер не вернул данные. Проверьте наличие Python 3 и доступ к домашнему каталогу.".into()),
-        }
-    }
-
-    pub async fn request<T: DeserializeOwned>(&self, change: Option<&Change>) -> Result<T> {
-        let mut payload = SCRIPT.to_vec();
-        serde_json::to_writer(&mut payload, &change).map_err(|e| e.to_string())?;
-        let result = timeout(Duration::from_secs(60), self.exchange(payload))
-            .await
-            .unwrap_or_else(|_| Err("Сервер не ответил за 60 секунд.".into()))
-            .and_then(|bytes| {
-                serde_json::from_slice::<Reply<T>>(&bytes)
-                    .map_err(|_| "Некорректный ответ SSH.".into())
-            });
-        let reply = result.map_err(|e| {
-            if change.is_some() {
-                format!("{e} Статус записи неизвестен. Скопируйте черновик и перечитайте файл.")
-            } else {
-                e
-            }
-        })?;
-        reply.result.ok_or_else(|| {
-            reply
-                .error
-                .unwrap_or_else(|| "Нет данных в ответе SSH".into())
-        })
+        Remote::connect(channel.into_stream(), None).await
     }
 }
 
@@ -278,10 +227,7 @@ impl Connections {
         profile.validate()?;
         let fresh = secret.is_some();
         let mut lib: Library = if profile.auth == Auth::Auto {
-            let machine = profile.system();
-            let lib = tokio::task::spawn_blocking(move || machine.request(None))
-                .await
-                .map_err(|e| e.to_string())??;
+            let lib = profile.system().sftp().await?.load().await?;
             *connection = None;
             lib
         } else if let Some(secret) = secret {
@@ -295,11 +241,11 @@ impl Connections {
             )
             .await
             .map_err(|_| "Превышено время подключения SSH")??;
-            let lib = direct.request(None).await?;
+            let lib = direct.sftp().await?.load().await?;
             *connection = Some(direct);
             lib
         } else {
-            active(&connection, &profile)?.request(None).await?
+            active(&connection, &profile)?.sftp().await?.load().await?
         };
         if fresh {
             if let Err(e) = history(&roots.home, Some((&profile, true))) {
@@ -316,12 +262,13 @@ impl Connections {
         if let Some(profile) = profile {
             profile.validate()?;
             if profile.auth != Auth::Auto {
-                return active(&connection, &profile)?.request(Some(&change)).await;
+                return active(&connection, &profile)?
+                    .sftp()
+                    .await?
+                    .save(&change)
+                    .await;
             }
-            let machine = profile.system();
-            return tokio::task::spawn_blocking(move || machine.request(Some(&change)))
-                .await
-                .map_err(|e| e.to_string())?;
+            return profile.system().sftp().await?.save(&change).await;
         }
         tokio::task::spawn_blocking(move || Roots::local()?.save(change))
             .await

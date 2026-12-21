@@ -3,13 +3,37 @@
 mod connections;
 mod dependencies;
 mod library;
+mod remote;
 mod ssh;
 #[cfg(test)]
 mod tests;
 mod tray;
 
 use connections::{Connections, Profile};
-use library::{Change, Library, Result, Roots, Saved};
+use library::{Change, Result, Roots, Store};
+#[cfg(test)]
+use library::{Library, Saved};
+use mem_editor_core::{Catalog, Document, Edit, Format, Info, Page, Query};
+use tokio::sync::Mutex;
+
+#[derive(Default)]
+struct Editor {
+    machine: Option<Profile>,
+    catalog: Catalog,
+}
+
+#[derive(serde::Serialize)]
+struct Sources {
+    roots: std::collections::BTreeMap<String, String>,
+    warnings: Vec<String>,
+}
+
+#[derive(serde::Serialize)]
+struct Receipt {
+    id: String,
+    version: String,
+    backup: Option<String>,
+}
 #[cfg(test)]
 use ssh::Machine;
 
@@ -18,8 +42,19 @@ async fn load_library(
     state: tauri::State<'_, Connections>,
     machine: Option<Profile>,
     secret: Option<String>,
-) -> Result<Library> {
-    state.load(machine, secret).await
+    editor: tauri::State<'_, Mutex<Editor>>,
+) -> Result<Sources> {
+    let mut editor = editor.lock().await;
+    let mut library = state.load(machine.clone(), secret).await?;
+    let sources = Sources {
+        roots: std::mem::take(&mut library.roots),
+        warnings: std::mem::take(&mut library.warnings),
+    };
+    *editor = Editor {
+        machine,
+        catalog: Catalog::new(library),
+    };
+    Ok(sources)
 }
 
 #[tauri::command]
@@ -27,8 +62,44 @@ async fn save_doc(
     state: tauri::State<'_, Connections>,
     machine: Option<Profile>,
     change: Change,
-) -> Result<Saved> {
-    state.save(machine, change).await
+    editor: tauri::State<'_, Mutex<Editor>>,
+) -> Result<Receipt> {
+    let mut editor = editor.lock().await;
+    if machine != editor.machine {
+        return Err("Подключение изменилось. Обновите список.".into());
+    }
+    let saved = state.save(machine, change).await?;
+    let receipt = Receipt {
+        id: format!("{}/{}", saved.doc.store.name(), saved.doc.path),
+        version: saved.doc.version.clone(),
+        backup: saved.backup,
+    };
+    editor.catalog.update(saved.doc);
+    Ok(receipt)
+}
+
+#[tauri::command]
+async fn search(editor: tauri::State<'_, Mutex<Editor>>, query: Query) -> Result<Page> {
+    Ok(editor.lock().await.catalog.search(query))
+}
+
+#[tauri::command]
+async fn create_draft(
+    editor: tauri::State<'_, Mutex<Editor>>,
+    folder: String,
+    title: String,
+) -> Result<Document> {
+    editor.lock().await.catalog.draft(&folder, &title)
+}
+
+#[tauri::command]
+async fn preview(store: Store, path: String, text: String) -> Info {
+    mem_editor_core::preview(store, &path, &text)
+}
+
+#[tauri::command]
+async fn format_text(text: String, start: usize, end: usize, format: Format) -> Result<Edit> {
+    mem_editor_core::format_text(text, start, end, format)
 }
 
 #[tauri::command]
@@ -57,6 +128,7 @@ fn main() {
             tray::restore(app)
         }))
         .manage(Connections::default())
+        .manage(Mutex::new(Editor::default()))
         .setup(|app| {
             // Отсутствие системного трея не должно мешать работе редактора.
             if let Err(error) = tray::install(app.handle()) {
@@ -68,6 +140,10 @@ fn main() {
             tray::hide_to_tray,
             load_library,
             save_doc,
+            search,
+            create_draft,
+            preview,
+            format_text,
             recent_servers,
             dependencies::dependencies,
             choose_identity

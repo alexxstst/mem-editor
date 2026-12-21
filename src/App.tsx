@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useMemo, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   AlertCircle,
   ArrowDownToLine,
@@ -27,16 +27,11 @@ import {
   X,
 } from 'lucide-react'
 import {
-  agentOf,
   agents,
   dateLabel,
-  idOf,
-  kindOf,
   kinds,
   scopeName,
-  scopeOf,
-  snippet,
-  titleOf,
+  type Page,
   type Agent,
   type Doc,
   type Kind,
@@ -55,7 +50,7 @@ import { listen } from '@tauri-apps/api/event'
 type Filter = 'all' | 'stars' | Agent | Kind
 type DialogName = 'dependencies' | 'ssh' | 'new' | 'help' | 'discard' | 'warnings' | null
 export type Start = {
-  library: Library
+  empty?: boolean
   theme?: Theme
   query?: string
   stars?: string[]
@@ -64,7 +59,7 @@ export type Start = {
   dialog?: DialogName
   machine?: Machine
 }
-const empty: Library = { docs: [], warnings: [], stores: [] }
+const empty: Page = { hits: [], total: 0, counts: {}, scopes: [], destinations: [] }
 
 function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -106,7 +101,10 @@ function Highlight({ text, q }: { text: string; q: string }) {
 }
 
 export function App({ api, start }: { api: StorageApi; start?: Start }) {
-  const [library, setLibrary] = useState(start?.library ?? empty)
+  const [library, setLibrary] = useState<Library>({ warnings: [] })
+  const [page, setPage] = useState<Page>(empty)
+  const [searching, setSearching] = useState(false)
+  const initialEdit = useRef(start?.edit)
   const [machine, setMachine] = useState<Machine>(start?.machine ?? null)
   const [darkSystem, setDarkSystem] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
   const [theme, setTheme] = useState<Theme>(
@@ -120,7 +118,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
   const [alpha, setAlpha] = useState(false)
   const [selection, setSelection] = useState('')
   const [fresh, setFresh] = useState<Doc | null>(null)
-  const [draft, setDraft] = useState<string | null>(start?.edit ? start.library.docs[0].text : null)
+  const [draft, setDraft] = useState<string | null>(null)
   const [trayOnClose, setTrayOnClose] = useState(
     () => !start && localStorage.getItem('trayOnClose') === 'true',
   )
@@ -144,55 +142,41 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
   const pending = useRef<() => void>(() => {})
   const machineId = machine ? JSON.stringify({ host: machine.host, port: machine.port }) : 'local'
   const favorites = starred[machineId] || []
-  const docs = library.docs
-  const scopes = [...new Set(docs.map(scopeOf))]
-  const destinations = [
-    ...library.stores
-      .filter((s) => s === 'memories' || s === 'memories_v2')
-      .map((s) => s + '/extensions/ad_hoc/notes'),
-    ...(library.stores.includes('memory-v2')
-      ? [
-          'memory-v2/global/topics',
-          ...new Set(
-            docs
-              .filter((d) => d.store === 'memory-v2' && d.path.startsWith('workspaces/'))
-              .map((d) => 'memory-v2/workspaces/' + scopeOf(d) + '/topics'),
-          ),
-        ]
-      : []),
-    ...scopes.filter((s) => s.startsWith('claude/')).map((s) => 'claude/projects/' + s.slice(7) + '/memory'),
-  ]
+  const { counts, scopes, destinations, total, hits } = page
   const q = query.trim()
-  const matches = (d: Doc, f: Filter) =>
-    f === 'all' ||
-    (f === 'stars'
-      ? favorites.includes(idOf(d))
-      : agentOf(d) === f || (kindOf(d) === f && activeAgent === agentOf(d)))
-  const results = useMemo(() => {
-    const text = q.toLowerCase()
-    return docs
-      .filter(
-        (d) =>
-          matches(d, filter) &&
-          (!scope || scopeOf(d) === scope) &&
-          (!text || idOf(d).toLowerCase().includes(text) || d.text.toLowerCase().includes(text)),
-      )
-      .sort((a, b) => (alpha ? titleOf(a).localeCompare(titleOf(b), 'ru') : b.modified - a.modified))
-  }, [docs, filter, scope, q, alpha, starred, machineId, activeAgent])
-  const active = fresh || results.find((d) => idOf(d) === selection) || results[0]
-  const dirty = draft !== null && (fresh || draft !== active?.text)
+  const active = fresh || page.active
+  const dirty = draft !== null && (!!fresh || draft !== active?.text)
   const [limit, setLimit] = useState(80)
   useEffect(() => setLimit(80), [filter, scope, q, activeAgent, alpha, machineId])
-  const catalog = useMemo(
-    () =>
-      results.slice(0, limit).map((doc) => ({
-        doc,
-        title: titleOf(doc),
-        excerpt: snippet(doc, q),
-        date: dateLabel(doc.modified),
-      })),
-    [results, q, limit],
-  )
+  useEffect(() => {
+    if (busy) return
+    let current = true
+    setSearching(true)
+    const request = async () => {
+      try {
+        const result = await api.search({ filter, scope, q, activeAgent, alpha, favorites, selection, limit })
+        if (!current) return
+        if (scope && !result.scopes.includes(scope)) {
+          setScope('')
+          return
+        }
+        setPage(result)
+        if (initialEdit.current && result.active) {
+          initialEdit.current = false
+          setDraft(result.active.text)
+        }
+      } catch (e) {
+        if (current) setError(String(e))
+      } finally {
+        if (current) setSearching(false)
+      }
+    }
+    const timer = setTimeout(() => void request(), q ? 65 : 0)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [api, busy, library, filter, scope, q, alpha, starred, machineId, activeAgent, selection, limit])
   const heading =
     filter === 'all'
       ? 'Все записи'
@@ -223,7 +207,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
     })
   }
   function toggleStar(d: Doc) {
-    const id = idOf(d)
+    const id = d.id
     const next = {
       ...starred,
       [machineId]: favorites.includes(id) ? favorites.filter((x) => x !== id) : [...favorites, id],
@@ -246,7 +230,8 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
         setScope('')
         setBackup(null)
         setToast('')
-      } else if (!library.docs.some((d) => scopeOf(d) === scope)) setScope('')
+      }
+      setPage(empty)
       setMachine(target)
       setLibrary(library)
       setDialog(null)
@@ -261,14 +246,14 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
     setBusy(true)
     setError('')
     try {
-      const { doc, backup } = await api.save(machine, {
+      const { id, version, backup } = await api.save(machine, {
         store: active.store,
         path: active.path,
         version: active.version,
         text: draft,
       })
-      setLibrary({ ...library, docs: [doc, ...docs.filter((d) => idOf(d) !== idOf(doc))] })
-      setSelection(idOf(doc))
+      setSelection(id)
+      setLibrary({ ...library })
       setDraft(null)
       setQuery('')
       if (fresh) {
@@ -276,7 +261,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
         setScope('')
         setFresh(null)
       }
-      setBackup(backup ? { id: idOf(doc), version: doc.version, path: backup, previous: active.text } : null)
+      setBackup(backup ? { id, version, path: backup, previous: active.text } : null)
       notify(backup ? 'Сохранено. Предыдущая версия доступна внизу записи.' : 'Заметка создана')
     } catch (e) {
       setError(String(e))
@@ -284,28 +269,21 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
       setBusy(false)
     }
   }
-  function create() {
-    const [store, ...folders] = destination.split('/')
-    const prefix =
-      store === 'memory-v2' || store === 'claude' ? '' : new Date().toISOString().replace(/[:.]/g, '-') + '-'
-    const path = folders.join('/') + '/' + prefix + name.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, '-') + '.md'
-    if (docs.some((d) => idOf(d).toLowerCase() === (store + '/' + path).toLowerCase())) {
-      setError('Такой файл уже есть')
-      return
+  async function create() {
+    if (busy) return
+    setBusy(true)
+    try {
+      const doc = await api.draft(destination, name)
+      setFresh(doc)
+      setDraft(doc.text)
+      setDialog(null)
+      setName('')
+      setError('')
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setBusy(false)
     }
-    const text =
-      store === 'claude'
-        ? '---\nname: ' +
-          JSON.stringify(name.trim()) +
-          '\ndescription: ' +
-          JSON.stringify(name.trim()) +
-          '\ntype: project\n---\n\n'
-        : '# ' + name.trim() + '\n\n'
-    setFresh({ store: store as Doc['store'], path, text, modified: Date.now(), version: '' })
-    setDraft(text)
-    setDialog(null)
-    setName('')
-    setError('')
   }
 
   function setCloseMode(value: boolean) {
@@ -403,7 +381,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
     return () => window.removeEventListener('keydown', handle)
   })
   const nav = (f: Filter, label: string, icon: ReactNode) => {
-    const count = docs.filter((d) => matches(d, f)).length
+    const count = counts[f] ?? 0
     return (
       <button key={f} className={'nav ' + (f === filter ? 'selected' : '')} onClick={() => choose(f)}>
         {icon}
@@ -457,7 +435,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
           <div className="label sources">Источники</div>
           {agents.map((agent) => {
             const closed = collapsed.includes(agent)
-            const items = docs.filter((d) => agentOf(d) === agent)
+            const count = counts[agent] ?? 0
             return (
               <div key={agent} className="source">
                 <div className="source-title">
@@ -472,13 +450,13 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
                   <button className={filter === agent ? 'selected' : ''} onClick={() => choose(agent)}>
                     <Brand agent={agent} />
                     {agent}
-                    <small>{items.length}</small>
+                    <small>{count}</small>
                   </button>
                 </div>
                 {!closed && (
                   <div className="branch">
                     {(Object.keys(kinds) as Kind[])
-                      .filter((f) => items.some((d) => kindOf(d) === f))
+                      .filter((f) => counts[agent + '/' + f])
                       .map((f) => (
                         <button
                           key={f}
@@ -494,12 +472,10 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
                         >
                           <FileIcon kind={f} />
                           <span>{kinds[f]}</span>
-                          <small>{items.filter((d) => kindOf(d) === f).length}</small>
+                          <small>{counts[agent + '/' + f]}</small>
                         </button>
                       ))}
-                    {!items.length && (
-                      <small className="unavailable">{busy ? 'Чтение…' : 'Нет записей'}</small>
-                    )}
+                    {!count && <small className="unavailable">{busy ? 'Чтение…' : 'Нет записей'}</small>}
                   </div>
                 )}
               </div>
@@ -548,7 +524,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
           <section className="catalog">
             <div className="catalog-title">
               <h2>{heading}</h2>
-              <small>{results.length}</small>
+              <small>{total}</small>
               <button title="Обновить" disabled={busy} onClick={() => guard(() => void load(machine))}>
                 <RefreshCw className={busy ? 'spin' : ''} />
               </button>
@@ -557,18 +533,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
                 disabled={!destinations.length || busy}
                 onClick={() =>
                   guard(() => {
-                    const preferred =
-                      active &&
-                      (active.store === 'claude' && active.path.startsWith('projects/')
-                        ? 'claude/projects/' + active.path.split('/')[1] + '/'
-                        : agentOf(active) === 'Grok'
-                          ? active.path.startsWith('global/')
-                            ? 'memory-v2/global/'
-                            : 'memory-v2/workspaces/' + scopeOf(active) + '/'
-                          : active.store + '/')
-                    setDestination(
-                      destinations.find((s) => preferred && s.startsWith(preferred)) || destinations[0],
-                    )
+                    setDestination(active?.destination || destinations[0])
                     setDialog('new')
                   })
                 }
@@ -636,23 +601,24 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
               key={filter + scope + q + alpha + activeAgent + machineId}
               onScroll={(e) => {
                 const el = e.currentTarget
-                if (el.scrollHeight - el.scrollTop - el.clientHeight < 350 && limit < results.length)
+                if (el.scrollHeight - el.scrollTop - el.clientHeight < 350 && limit < total)
                   setLimit(limit + 80)
               }}
             >
-              {catalog.map(({ doc, title, excerpt, date }) => {
-                const id = idOf(doc)
+              {hits.map((doc) => {
+                const { id, title, excerpt } = doc
+                const date = dateLabel(doc.modified)
                 return (
                   <button
-                    className={'entry ' + (!fresh && active === doc ? 'current' : '')}
+                    className={'entry ' + (!fresh && active?.id === id ? 'current' : '')}
                     key={id}
                     onClick={() => {
-                      if (active !== doc) guard(() => setSelection(id))
+                      if (active?.id !== id) guard(() => setSelection(id))
                     }}
                   >
                     <span className="entry-top">
-                      <span className={'tile ' + kindOf(doc)}>
-                        <FileIcon kind={kindOf(doc)} />
+                      <span className={'tile ' + doc.kind}>
+                        <FileIcon kind={doc.kind} />
                       </span>
                       <strong>
                         <Highlight text={title} q={q} />
@@ -663,24 +629,24 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
                       <Highlight text={excerpt} q={q} />
                     </span>
                     <span className="entry-meta">
-                      <Brand agent={agentOf(doc)} />
-                      <span title={scopeName(scopeOf(doc))}>{scopeName(scopeOf(doc))}</span>
+                      <Brand agent={doc.agent} />
+                      <span title={scopeName(doc.scope)}>{scopeName(doc.scope)}</span>
                       <i />
                       {date}
                     </span>
                   </button>
                 )
               })}
-              {results.length > limit && (
+              {total > limit && (
                 <button className="more" onClick={() => setLimit(limit + 80)}>
                   Показать ещё
                 </button>
               )}
-              {!results.length && (
+              {!total && (
                 <div className="none">
-                  {busy ? <LoaderCircle className="spin" /> : <Inbox />}
-                  {busy ? 'Читаем память…' : docs.length ? 'Нет совпадений' : 'Нет записей'}
-                  {!!docs.length && (
+                  {busy || searching ? <LoaderCircle className="spin" /> : <Inbox />}
+                  {busy || searching ? 'Читаем память…' : counts.all ? 'Нет совпадений' : 'Нет записей'}
+                  {!!counts.all && (
                     <button
                       onClick={() =>
                         guard(() => {
@@ -699,14 +665,15 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
           </section>
           {active ? (
             <Reader
-              key={idOf(active) + active.version}
+              key={active.id + active.version}
+              api={api}
               doc={active}
               root={library.roots?.[active.store]}
-              backup={backup?.id === idOf(active) && backup.version === active.version ? backup : null}
+              backup={backup?.id === active.id && backup.version === active.version ? backup : null}
               query={q}
-              favorite={favorites.includes(idOf(active))}
+              favorite={favorites.includes(active.id)}
               toggle={() => toggleStar(active)}
-              busy={busy}
+              busy={busy || searching}
               draft={draft}
               setDraft={setDraft}
               save={save}
@@ -716,11 +683,17 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
           ) : (
             <section className="none blank">
               <Layers />
-              <h2>{busy ? 'Загружаем записи' : docs.length ? 'Записи не найдены' : 'Память не найдена'}</h2>
+              <h2>
+                {busy || searching
+                  ? 'Загружаем записи'
+                  : counts.all
+                    ? 'Записи не найдены'
+                    : 'Память не найдена'}
+              </h2>
               <p>
-                {busy
+                {busy || searching
                   ? 'Подождите немного'
-                  : docs.length
+                  : counts.all
                     ? 'Попробуйте другой запрос или выберите другое хранилище.'
                     : 'Проверьте папки памяти или выберите компьютер с помощью SSH.'}
               </p>
@@ -801,7 +774,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
             )}
             {warning}
             <div className="actions">
-              <button className="btn primary" disabled={!name.trim()}>
+              <button className="btn primary" disabled={busy || !name.trim()}>
                 <FilePlus2 />
                 Создать черновик
               </button>

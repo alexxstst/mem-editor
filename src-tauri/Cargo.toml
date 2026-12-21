@@ -1,6 +1,6 @@
 [package]
 name = "mem-editor"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 description = "Local desktop Markdown editor for Codex, Grok and Claude Code memory"
 default-run = "mem-editor"
@@ -12,6 +12,7 @@ custom-protocol = ["tauri/custom-protocol"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+mem-editor-core = { path = "../crates/editor" }
 tauri = { version = "2", features = ["tray-icon", "linux-ksni"] }
 tauri-plugin-single-instance = "2.5"
 serde = { version = "1", features = ["derive"] }
@@ -19,14 +20,14 @@ serde_json = "1"
 dirs = "7"
 sha2 = "0.10"
 tempfile = "3"
-wait-timeout = "0.2"
-tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"] }
+russh-sftp = { version = "4.0", features = ["raw-string"] }
+futures-util = "0.3"
+uuid = { version = "1", features = ["v4"] }
+chrono = "0.4"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "process", "io-util", "macros"] }
 russh = { version = "0.66.2", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "key-rsa", "key-ecdsa", "key-encryption", "hash-sha1", "kex-ecdh"] }
 rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
 zeroize = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5.9"
-
-[profile.release]
-strip = true

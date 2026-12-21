@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { App, type Start } from '../src/App'
-import { demoApi, initial, starred } from './data'
+import { demoApi, starred } from './data'
 
 function Demo(props: Partial<Start>) {
-  const [api] = useState(demoApi)
-  return <App api={api} start={{ library: initial, stars: starred, ...props }} />
+  const [api] = useState(() => demoApi(props))
+  return <App api={api} start={{ stars: starred, ...props }} />
 }
 
 export default { title: 'Mem Editor', component: Demo } satisfies Meta<typeof Demo>
@@ -20,7 +20,7 @@ export const Remote: Story = {
   name: 'Удалённый Linux',
   args: { machine: { host: 'dev@atlas.local' }, theme: 'dark', filter: 'Grok' },
 }
-export const Empty: Story = { name: 'Нет записей', args: { library: { docs: [], warnings: [], stores: [] } } }
+export const Empty: Story = { name: 'Нет записей', args: { empty: true } }
 export const Claude: Story = { name: 'Заметки Claude Code', args: { filter: 'Claude' } }
 export const Dependencies: Story = { name: 'Зависимости', args: { dialog: 'dependencies' } }
 export const Tray: Story = { name: 'Настройки трея', args: { dialog: 'help' } }

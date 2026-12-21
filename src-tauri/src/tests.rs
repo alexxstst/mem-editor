@@ -175,26 +175,31 @@ fn refuses_invalid_ssh_destinations() {
             host: host.into(),
             port: None,
         };
-        let r: Result<Library> = m.request(None);
+        let r = m.command();
         assert!(r.unwrap_err().contains("адрес"));
     }
 }
 
-#[test]
+#[tokio::test]
 #[ignore = "Только для одноразового локального Linux-контейнера из tests/ssh-fixture.sh"]
-fn ssh_round_trip() {
+async fn ssh_round_trip() {
+    assert!(std::path::Path::new("/.dockerenv").exists());
     let remote = Machine {
         host: "mem-editor-local-fixture".into(),
         port: None,
     };
-    let lib: Library = remote.request(None).unwrap();
+    let remote = remote.sftp().await.unwrap();
+    let lib = remote.load().await.unwrap();
     assert_eq!(lib.docs.len(), 4);
     for doc in lib.docs.into_iter().filter(|d| d.store != Store::Claude) {
         assert_eq!(doc.text, "# Demo\n");
-        let saved: Saved = remote.request(Some(&change(&doc))).unwrap();
+        let saved: Saved = remote.save(&change(&doc)).await.unwrap();
         assert_eq!(saved.doc.text, "# Новая версия\n✓\n");
-        assert!(saved.backup.is_some());
-        let again: Result<Saved> = remote.request(Some(&change(&doc)));
+        let backup = saved.backup.unwrap();
+        assert_eq!(fs::read(&backup).unwrap(), b"\xef\xbb\xbf# Demo\r\n");
+        let target = std::path::Path::new(&lib.roots[doc.store.name()]).join(&doc.path);
+        assert!(fs::read(target).unwrap().starts_with(b"\xef\xbb\xbf# "));
+        let again: Result<Saved> = remote.save(&change(&doc)).await;
         assert!(again.unwrap_err().contains("изменился"));
     }
     let note = Change {
@@ -203,13 +208,14 @@ fn ssh_round_trip() {
         version: String::new(),
         text: "# Тест".into(),
     };
-    assert!(remote
-        .request::<Saved>(Some(&note))
-        .unwrap()
-        .backup
-        .is_none());
-    assert!(remote.request::<Saved>(Some(&note)).is_err());
-    let updated: Library = remote.request(None).unwrap();
+    assert!(remote.save(&note).await.unwrap().backup.is_none());
+    assert!(remote.save(&note).await.is_err());
+    let blocked = Change {
+        path: "global/topics/linked.md".into(),
+        ..note
+    };
+    assert!(remote.save(&blocked).await.is_err());
+    let updated: Library = remote.load().await.unwrap();
     assert_eq!(updated.docs.len(), 5);
     assert_eq!(
         updated
@@ -326,15 +332,15 @@ fn native_ssh_round_trip() {
                 let session = Direct::connect(p.clone(), secret, known.clone())
                     .await
                     .unwrap();
-                let lib: Library = session.request(None).await.unwrap();
+                let lib = session.sftp().await.unwrap().load().await.unwrap();
                 let doc = lib.docs.iter().find(|d| d.store == Store::Claude).unwrap();
                 assert_eq!(doc.path, "projects/demo/memory/note.md");
                 let mut edit = change(doc);
                 edit.text = format!("# Проверка {:?}\n", p.auth);
-                let saved: Saved = session.request(Some(&edit)).await.unwrap();
+                let saved: Saved = session.sftp().await.unwrap().save(&edit).await.unwrap();
                 assert_eq!(saved.doc.text, edit.text);
                 assert!(saved.backup.is_some());
-                let updated: Library = session.request(None).await.unwrap();
+                let updated: Library = session.sftp().await.unwrap().load().await.unwrap();
                 assert!(updated.docs.iter().any(|d| d.text == edit.text));
             }
         })

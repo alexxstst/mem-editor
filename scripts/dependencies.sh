@@ -19,12 +19,18 @@ for tool in apt-get dnf pacman zypper; do
   if command -v "$tool" >/dev/null; then manager=$tool; break; fi
 done
 case "$manager" in
-  apt-get) gtk=libgtk-3-0; webkit=libwebkit2gtk-4.1-0; ssh=openssh-client; python=python3 ;;
-  dnf) gtk=gtk3; webkit=webkit2gtk4.1; ssh=openssh-clients; python=python3 ;;
-  pacman) gtk=gtk3; webkit=webkit2gtk-4.1; ssh=openssh; python=python ;;
-  zypper) gtk=libgtk-3-0; webkit=libwebkit2gtk-4_1-0; ssh=openssh-clients; python=python3 ;;
-  *) gtk=gtk3; webkit=webkit2gtk-4.1; ssh=openssh-client; python=python3 ;;
+  apt-get) gtk=libgtk-3-0; webkit=libwebkit2gtk-4.1-0; ssh=openssh-client; sftp=openssh-sftp-server ;;
+  dnf) gtk=gtk3; webkit=webkit2gtk4.1; ssh=openssh-clients; sftp=openssh-server ;;
+  pacman) gtk=gtk3; webkit=webkit2gtk-4.1; ssh=openssh; sftp=openssh ;;
+  zypper) gtk=libgtk-3-0; webkit=libwebkit2gtk-4_1-0; ssh=openssh-clients; sftp=openssh-server ;;
+  *) gtk=gtk3; webkit=webkit2gtk-4.1; ssh=openssh-client; sftp=openssh-server ;;
 esac
+test_sftp() {
+  for path in /usr/lib/openssh/sftp-server /usr/lib/ssh/sftp-server /usr/libexec/openssh/sftp-server /usr/libexec/sftp-server /usr/lib64/ssh/sftp-server; do
+    if [ -x "$path" ]; then return 0; fi
+  done
+  grep -Eqs '^[[:space:]]*Subsystem[[:space:]]+sftp[[:space:]]+internal-sftp([[:space:]]|$)' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf
+}
 test_lib() {
   for ld in /sbin/ldconfig /usr/sbin/ldconfig; do
     if [ -x "$ld" ] && "$ld" -p 2>/dev/null | grep -Fq "$1 "; then return 0; fi
@@ -48,7 +54,7 @@ probe() {
   missing=''; comma=''
   if [ "$json" -eq 1 ]; then printf '['; fi
   if [ "$server" -eq 1 ]; then
-    report 'Python 3.8+' "$python" false python3 -I -c 'import sys; sys.exit(sys.version_info < (3,8))'
+    report 'OpenSSH SFTP' "$sftp" false test_sftp
   else
     report 'GTK 3' "$gtk" false test_lib libgtk-3.so.0
     report 'WebKitGTK 4.1' "$webkit" false test_lib libwebkit2gtk-4.1.so.0
