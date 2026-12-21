@@ -5,9 +5,9 @@ async function open(page: Page, story = 'light') {
   await expect(page.locator('.app')).toBeVisible()
 }
 
-test('Десять сценариев и переключение темы', async ({ page }) => {
+test('Сценарии Storybook и переключение темы', async ({ page }) => {
   const index = await (await page.request.get('/index.json')).json()
-  expect(Object.keys(index.entries).length).toBeGreaterThanOrEqual(10)
+  expect(Object.keys(index.entries).length).toBeGreaterThanOrEqual(11)
   await open(page, 'dark')
   await expect(page.locator('.app')).toHaveAttribute('data-theme', 'dark')
   await page.getByTitle('Светлая тема').click()
@@ -143,4 +143,24 @@ test('Проверка и подтверждение установки зави
   await expect(page.locator('.dependencies')).toContainText('Нет')
   await page.getByRole('button', { name: 'Подтвердить установку' }).click()
   await expect(page.locator('.dependencies')).not.toContainText('Нет')
+})
+test('Сворачивание в трей сохраняет черновик, выход запрашивает подтверждение', async ({ page }) => {
+  await open(page, 'editor')
+  const editor = page.getByLabel('Текст Markdown')
+  await editor.fill('# Несохранённая заметка')
+  await page.getByRole('button', { name: 'Свернуть в трей' }).click()
+  await page.getByRole('button', { name: 'Показать Mem Editor' }).click()
+  await expect(editor).toHaveValue('# Несохранённая заметка')
+  await page.keyboard.press('Control+Shift+m')
+  await page.getByRole('button', { name: 'Выйти', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Отменить правки?' })).toBeVisible()
+  await page.getByRole('button', { name: 'Продолжить правку' }).click()
+  await expect(editor).toHaveValue('# Несохранённая заметка')
+  await page.getByTitle('Настройки и справка').click()
+  const toggle = page.getByLabel('Сворачивать в трей при закрытии окна')
+  await expect(toggle).not.toBeChecked()
+  await toggle.check()
+  await page.getByRole('button', { name: 'Закрыть' }).click()
+  await page.getByTitle('Настройки и справка').click()
+  await expect(toggle).toBeChecked()
 })

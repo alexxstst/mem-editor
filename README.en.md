@@ -27,6 +27,14 @@ The package icon in the lower left opens the dependency checker. Click **Уст�
 
 Windows uses WinGet for WebView2 and Windows Capabilities for OpenSSH Client. Linux supports apt, dnf, pacman and zypper. Installation may require administrator approval. For a remote server, copy `dependencies.sh` from either archive to the server and run it there. Server mode checks Python 3.8+ only. SSH access must already be configured.
 
+## System tray
+
+Click the down arrow next to **Mem Editor**, or press **Ctrl+Shift+M** in the editor. The window hides with your draft intact. Click the tray icon, select **Показать Mem Editor** from the tray menu, or launch the program again to restore the window.
+
+By default, the close button exits the application. Open **? → Настройки и справка** and enable **Сворачивать в трей при закрытии окна** to hide the window on close instead. This setting persists locally. Choose **Выйти** from the tray menu or **Выйти из приложения** in settings to quit. The editor asks before discarding unsaved changes.
+
+On Linux, use a panel with StatusNotifier support. If the panel is unavailable, the window stays open and close-to-tray is turned off.
+
 ## What you can edit
 
 | Agent | Location |

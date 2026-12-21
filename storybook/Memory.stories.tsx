@@ -23,3 +23,4 @@ export const Remote: Story = {
 export const Empty: Story = { name: 'Нет записей', args: { library: { docs: [], warnings: [], stores: [] } } }
 export const Claude: Story = { name: 'Заметки Claude Code', args: { filter: 'Claude' } }
 export const Dependencies: Story = { name: 'Зависимости', args: { dialog: 'dependencies' } }
+export const Tray: Story = { name: 'Настройки трея', args: { dialog: 'help' } }

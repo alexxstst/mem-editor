@@ -6,6 +6,7 @@ mod library;
 mod ssh;
 #[cfg(test)]
 mod tests;
+mod tray;
 
 use connections::{Connections, Profile};
 use library::{Change, Library, Result, Roots, Saved};
@@ -52,8 +53,19 @@ async fn choose_identity() -> Option<String> {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            tray::restore(app)
+        }))
         .manage(Connections::default())
+        .setup(|app| {
+            // Отсутствие системного трея не должно мешать работе редактора.
+            if let Err(error) = tray::install(app.handle()) {
+                eprintln!("Не удалось инициализировать трей: {error}");
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
+            tray::hide_to_tray,
             load_library,
             save_doc,
             recent_servers,

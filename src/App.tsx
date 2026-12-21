@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useMemo, type ReactNode } from 'react'
 import {
   AlertCircle,
+  ArrowDownToLine,
+  Power,
   ArrowDownWideNarrow,
   ArrowUpAZ,
   Check,
@@ -47,6 +49,8 @@ import { ConnectionsDialog, DependenciesDialog } from './Settings'
 import { Brand, FileIcon, Logo } from './icons'
 import { Reader } from './Reader'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 
 type Filter = 'all' | 'stars' | Agent | Kind
 type DialogName = 'dependencies' | 'ssh' | 'new' | 'help' | 'discard' | 'warnings' | null
@@ -117,6 +121,10 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
   const [selection, setSelection] = useState('')
   const [fresh, setFresh] = useState<Doc | null>(null)
   const [draft, setDraft] = useState<string | null>(start?.edit ? start.library.docs[0].text : null)
+  const [trayOnClose, setTrayOnClose] = useState(
+    () => !start && localStorage.getItem('trayOnClose') === 'true',
+  )
+  const [demoHidden, setDemoHidden] = useState(false)
   const [dialog, setDialog] = useState<DialogName>(start?.dialog ?? null)
   const [busy, setBusy] = useState(!start)
   const [error, setError] = useState('')
@@ -300,13 +308,48 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
     setError('')
   }
 
-  const beforeClose = useRef(() => {})
-  beforeClose.current = () => {
+  function setCloseMode(value: boolean) {
+    setTrayOnClose(value)
+    if (!start) localStorage.setItem('trayOnClose', String(value))
+  }
+  async function minimizeToTray() {
+    if (start) {
+      setDemoHidden(true)
+      return
+    }
+    try {
+      await invoke('hide_to_tray')
+    } catch (e) {
+      // Не оставляем пользователя без возможности закрыть приложение на рабочем столе без трея.
+      if (trayOnClose) setCloseMode(false)
+      notify(String(e))
+    }
+  }
+  const beforeClose = useRef((_forceExit: boolean) => {})
+  beforeClose.current = (forceExit) => {
+    if (!forceExit && trayOnClose) {
+      void minimizeToTray()
+      return
+    }
+    if (start) setDemoHidden(false)
     if (busy) {
       notify('Дождитесь завершения операции')
       return
     }
-    guard(() => void getCurrentWindow().destroy())
+    const quit = () => {
+      if (start) {
+        setDialog(null)
+        notify('Демонстрация выхода. Storybook остаётся открытым.')
+        return
+      }
+      void getCurrentWindow()
+        .destroy()
+        .catch((e) => notify(String(e)))
+    }
+    if (dirty) {
+      pending.current = quit
+      setDialog('discard')
+    } else quit()
   }
   useEffect(() => {
     const scheme = matchMedia('(prefers-color-scheme: dark)')
@@ -316,12 +359,14 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
       ? null
       : getCurrentWindow().onCloseRequested((event) => {
           event.preventDefault()
-          beforeClose.current()
+          beforeClose.current(false)
         })
+    const quitListener = start ? null : listen('mem-editor-quit', () => beforeClose.current(true))
     if (!start) void load(null)
     return () => {
       scheme.removeEventListener('change', sync)
       void stop?.then((fn) => fn())
+      void quitListener?.then((fn) => fn())
     }
   }, [])
   useEffect(() => {
@@ -331,7 +376,13 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
   }, [toast])
   useEffect(() => {
     function handle(e: KeyboardEvent) {
-      if (dialog || busy) return
+      if (dialog || demoHidden) return
+      if (e.ctrlKey && e.shiftKey && e.code === 'KeyM') {
+        e.preventDefault()
+        void minimizeToTray()
+        return
+      }
+      if (busy) return
       if (e.ctrlKey || e.metaKey) {
         if (e.code === 'KeyK' || e.code === 'KeyF') {
           e.preventDefault()
@@ -383,6 +434,16 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
         <div className="brand">
           <Logo />
           Mem Editor
+          <button
+            type="button"
+            className="hide-tray"
+            aria-label="Свернуть в трей"
+            aria-keyshortcuts="Control+Shift+M"
+            title="Свернуть в трей (Ctrl+Shift+M)"
+            onClick={() => void minimizeToTray()}
+          >
+            <ArrowDownToLine />
+          </button>
         </div>
         <button className="machine" onClick={() => guard(() => setDialog('ssh'))}>
           <span className="status">{machine ? <Server /> : <Laptop />}</span>
@@ -470,7 +531,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
           <button title="Зависимости" disabled={busy} onClick={() => setDialog('dependencies')}>
             <PackageCheck />
           </button>
-          <button title="Справка" onClick={() => setDialog('help')}>
+          <button title="Настройки и справка" onClick={() => setDialog('help')}>
             <CircleHelp />
           </button>
         </div>
@@ -667,6 +728,21 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
           )}
         </div>
       </div>
+      {demoHidden && (
+        <div className="demo-tray">
+          <Logo />
+          <h2>Окно свёрнуто в трей</h2>
+          <p>В Storybook системный трей показан условно.</p>
+          <div>
+            <button className="btn primary" onClick={() => setDemoHidden(false)}>
+              Показать Mem Editor
+            </button>
+            <button className="btn" onClick={() => beforeClose.current(true)}>
+              Выйти
+            </button>
+          </div>
+        </div>
+      )}
       {toast && (
         <div className="toast" role="status">
           <Check />
@@ -747,7 +823,20 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
         </Modal>
       )}
       {dialog === 'help' && (
-        <Modal title="Mem Editor" close={close}>
+        <Modal title="Настройки и справка" close={close}>
+          <label className="tray-pref">
+            <input type="checkbox" checked={trayOnClose} onChange={(e) => setCloseMode(e.target.checked)} />
+            Сворачивать в трей при закрытии окна
+          </label>
+          <p>
+            Ctrl+Shift+M скрывает окно. Нажмите на значок Mem Editor в трее или запустите программу ещё раз,
+            чтобы вернуться к работе.
+          </p>
+          <button className="btn" onClick={() => beforeClose.current(true)}>
+            <Power />
+            Выйти из приложения
+          </button>
+          <hr />
           <p>
             Поиск работает по заголовкам, путям и содержимому Markdown в выбранном разделе. Для поиска по
             всему компьютеру выберите «Все записи».
