@@ -1,0 +1,170 @@
+import type { Doc, Library, StorageApi, Machine } from '../src/model'
+import { idOf } from '../src/model'
+
+const item = (store: Doc['store'], path: string, age: number, text: string): Doc => ({
+  store,
+  path,
+  text,
+  version: 'demo',
+  modified: Date.now() - age * 60_000,
+})
+
+const docs = [
+  item(
+    'memories',
+    'extensions/ad_hoc/notes/atlas-architecture.md',
+    4,
+    `# Архитектура проекта Atlas
+
+Atlas — настольное приложение для работы с картами. Слои и маршруты хранятся на устройстве, поэтому карты доступны даже без сети.
+
+## Технологический стек
+
+- **Интерфейс** — React, TypeScript и Vite
+- **Ядро** — Rust и Tauri 2
+- **Хранилище** — SQLite с расширением SpatiaLite
+
+## Структура проекта
+
+Компоненты карты лежат в \`src/map\`. За чтение тайлов и построение маршрутов отвечает модуль \`atlas-core\`.
+
+\`\`\`text
+atlas/
+├── src/           Интерфейс приложения
+├── src-tauri/     Команды Tauri
+└── crates/        Модули на Rust
+\`\`\`
+
+> Перед изменением формата карт проверь совместимость с офлайн-режимом.
+
+## Запуск
+
+Выполни \`npm run desktop\` из корневой папки. Для тестов маршрутизации используй набор локальных карт.`,
+  ),
+  item(
+    'memory-v2',
+    'workspaces/atlas/topics/components.md',
+    46,
+    `# Правила для компонентов
+
+Общие компоненты интерфейса храним в пакете UI. Каждый компонент должен поддерживать обе темы и навигацию с клавиатуры.
+
+## Соглашения
+
+- Используем именованный экспорт.
+- Стили подключаем из соседнего CSS-файла.
+- Для новых состояний добавляем пример в Storybook.
+
+## Тестирование
+
+Проверяем поведение на ширине от 960 пикселей и с системным масштабом 125%.
+
+> При смене темы карта должна сохранять центр и масштаб.`,
+  ),
+  item(
+    'memories_v2',
+    'memory_summary.md',
+    140,
+    `# Профиль пользователя
+
+Основной язык общения — русский. В примерах кода сохранять исходные имена функций и переменных.
+
+## Рабочее окружение
+
+- Редактор кода — VS Code
+- Сборка — Cargo и npm
+- Базы данных — SQLite и PostgreSQL`,
+  ),
+  item(
+    'memories',
+    'rollout_summaries/tiles-cache.md',
+    340,
+    `# Кеширование тайлов
+
+Разобрали стратегию кеширования карт для офлайн-режима. Добавили ограничение размера кеша и очистку старых фрагментов.
+
+## Результат
+
+Повторное открытие карты больше не требует доступа к сети.`,
+  ),
+  item(
+    'memory-v2',
+    'global/observations/_inbox/shortcuts.md',
+    660,
+    '# Горячие клавиши\n\nПользователь предпочитает запускать поиск через Ctrl + K, а сохранять изменения через Ctrl + S.',
+  ),
+  item(
+    'memories',
+    'extensions/ad_hoc/notes/review.md',
+    1200,
+    '# Проверка изменений\n\nПеред публикацией запустить тесты, проверить сборку и кратко описать изменения в журнале версий.',
+  ),
+  item(
+    'memories',
+    'MEMORY.md',
+    1660,
+    '# Реестр проектов\n\n## Atlas\n\nИнструменты для работы с картами и геоданными.\n\n## Orbit\n\nКомпоненты аналитической панели.',
+  ),
+  item('memory-v2', 'global/MEMORY.md', 1920, '# Общая память Grok\n\nСписок тем рабочего окружения.'),
+  item(
+    'memories',
+    'skills/maps/SKILL.md',
+    2230,
+    '# Импорт геоданных\n\nПроверить систему координат и корректность контуров перед загрузкой.',
+  ),
+  item(
+    'memories_v2',
+    'rollout_summaries/win.md',
+    3100,
+    '# Сборка под Windows\n\nПроверили запуск приложения без установки дополнительных пакетов.',
+  ),
+  item(
+    'memory-v2',
+    'workspaces/atlas/topics/theme.md',
+    4300,
+    '# Палитра карты\n\nНочные цвета карты настраиваются отдельно от темы приложения.',
+  ),
+  item(
+    'memory-v2',
+    'workspaces/atlas/archive/batch_1/notes.md',
+    5900,
+    '# Прототип фильтров\n\nФильтр по категориям сохранён в левой панели.',
+  ),
+  item(
+    'memories',
+    'memory_summary.md',
+    7900,
+    '# Рабочие проекты\n\nAtlas и Orbit используют общий набор пиктограмм.',
+  ),
+  item(
+    'memory-v2',
+    'workspaces/orbit/topics/charts.md',
+    8100,
+    '# Визуализация данных\n\nГрафики принимают временные метки в UTC.',
+  ),
+  item('memories_v2', 'rollout_summaries/routes.md', 9000, '# Экспорт маршрутов\n\nДобавили экспорт в GPX.'),
+]
+export const initial: Library = { docs, stores: ['memories', 'memories_v2', 'memory-v2'], warnings: [] }
+export const starred = [idOf(docs[0]), idOf(docs[2]), idOf(docs[5])]
+
+export function demoApi(): StorageApi {
+  const sources = new Map<string, Library>()
+  const key = (machine: Machine) => JSON.stringify(machine)
+  function load(machine: Machine) {
+    return sources.get(key(machine)) ?? (machine ? { ...initial, docs: docs.slice(1, 8) } : initial)
+  }
+  return {
+    async load(machine) {
+      return load(machine)
+    },
+    async save(machine, change) {
+      const library = load(machine)
+      const doc = { ...change, modified: Date.now(), version: 'next' }
+      sources.set(key(machine), {
+        ...library,
+        docs: [doc, ...library.docs.filter((d) => idOf(d) !== idOf(doc))],
+      })
+      return { doc, backup: change.version ? 'demo/backups/' + doc.path : undefined }
+    },
+  }
+}

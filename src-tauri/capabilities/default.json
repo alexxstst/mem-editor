@@ -1,0 +1,6 @@
+{
+  "identifier": "desktop",
+  "description": "Управление закрытием окна с несохранённым черновиком",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-destroy"]
+}

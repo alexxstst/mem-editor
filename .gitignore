@@ -1,0 +1,17 @@
+node_modules/
+dist/
+/release/
+storybook-static/
+target/
+src-tauri/gen/
+playwright-report/
+test-results/
+*.log
+.env*
+.local/
+*.sqlite*
+*.pem
+*.key
+.DS_Store
+.vscode/
+.idea/
