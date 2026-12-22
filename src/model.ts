@@ -14,7 +14,14 @@ export type Entry = {
   kind: Kind
   modified: number
 }
-export type Info = { title: string; bodyStart: number; description?: string; type?: string }
+export type Info = {
+  title: string
+  headerEnd: number
+  topic?: string
+  bodyStart: number
+  description?: string
+  type?: string
+}
 export type Change = { store: Store; path: string; text: string; version: string }
 export type Doc = Change & Entry & { info: Info }
 export type Library = { warnings: string[]; roots?: Partial<Record<Store, string>> }
@@ -38,7 +45,9 @@ export type Page = {
 }
 export type Format = 'heading' | 'bold' | 'italic' | 'code' | 'list' | 'quote'
 export type Edit = { text: string; start: number; end: number }
+export type Matches = { total: number; first: number; ranges: [number, number][] }
 export interface StorageApi {
+  find(text: string, query: string, index: number): Promise<Matches>
   load(machine: Machine, secret?: string): Promise<Library>
   search(query: Query): Promise<Page>
   draft(folder: string, title: string): Promise<Doc>

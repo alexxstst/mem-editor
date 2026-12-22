@@ -45,7 +45,11 @@ On Linux, use a panel with StatusNotifier support. If that panel is unavailable,
 | Claude Code | `~/.claude/projects/<id>/memory/` and `~/.claude/CLAUDE.md`. Respects `CLAUDE_CONFIG_DIR` locally |
 | Grok Build | `~/.grok/memory-v2/global/` and `~/.grok/memory-v2/workspaces/<id>/` |
 
-Use **Все записи** to search the entire library or pick an agent and scope. Ctrl+K or Ctrl+F searches titles, paths and source text. Use the arrows above the document to move between visible matches. **Изменить** opens the Markdown source, including Claude note metadata. Use Ctrl+B or Ctrl+I for formatting, **Предпросмотр** for preview and Ctrl+S to save. Esc cancels an edit or clears the search. Use **+** to create a note or topic.
+Use **Все записи** to search the entire library or pick an agent and scope. Ctrl+K searches titles, paths and source text. Ctrl+F does the same while reading. Use the arrows above the document to move between visible matches. Expand **Служебные поля Grok** to see a Grok observation’s metadata.
+
+**Изменить** opens the Markdown source, including metadata. Use Ctrl+B or Ctrl+I for formatting, **Предпросмотр** for preview and Ctrl+S to save. Use **+** to create a note or topic.
+
+While editing or previewing a draft, click **Найти** or press **Ctrl+F** to search the source, including unsaved edits. Select a word first to use it as the query. In the search field, Enter and Shift+Enter move between matches. F3 and Shift+F3 also work while the search bar is open. Esc closes the bar and returns to the editor with the current match selected.
 
 Claude projects must already contain a memory file. Add a link to a new note in the project's `MEMORY.md` if needed. Project-level instruction files outside the Claude home and custom `autoMemoryDirectory` locations are not scanned. See [Claude Code memory](https://code.claude.com/docs/en/memory). Agents can regenerate summaries and indexes. For Codex corrections, prefer a note under `extensions/ad_hoc/notes/`. The editor does not modify internal databases or erase chat history. See [Codex memory](https://developers.openai.com/codex/memories/).
 
@@ -73,7 +77,7 @@ Select a recent host to refill the connection form. Use the × button to forget 
 
 ## Limits
 
-The library accepts UTF-8 Markdown up to 4 MiB per file, 32 MiB total and 5,000 documents. Text over 350,000 characters is shown as source. Navigation highlights up to 500 matches per document. Mixed line endings are normalized to CRLF. Atomic replacement can affect custom file permissions. After a network interruption, preserve your draft and reload before retrying a save.
+The library accepts UTF-8 Markdown up to 4 MiB per file, 32 MiB total and 5,000 documents. Text over 350,000 characters is shown as source. Reading mode navigates the first 500 visible matches. Draft search navigates all matches and highlights up to 500 at a time. Mixed line endings are normalized to CRLF. Atomic replacement can affect custom file permissions. After a network interruption, preserve your draft and reload before retrying a save.
 
 ## Architecture
 

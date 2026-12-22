@@ -25,3 +25,7 @@ export const Claude: Story = { name: 'Заметки Claude Code', args: { filte
 export const Dependencies: Story = { name: 'Зависимости', args: { dialog: 'dependencies' } }
 export const Tray: Story = { name: 'Настройки трея', args: { dialog: 'help' } }
 export const Delete: Story = { name: 'Удаление заметки', args: { dialog: 'delete' } }
+export const Observation: Story = {
+  name: 'Наблюдение Grok',
+  args: { theme: 'dark', filter: 'Grok', query: 'Горячие клавиши' },
+}

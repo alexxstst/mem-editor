@@ -13,6 +13,7 @@ import {
   ChevronRight,
   Copy,
   Pencil,
+  Search,
   Trash2,
   Star,
   CalendarDays,
@@ -35,6 +36,7 @@ import {
   type Info as Metadata,
   type StorageApi,
 } from './model'
+import { DraftEditor } from './DraftEditor'
 import { Brand, FileIcon } from './icons'
 
 function CodeBlock({ children }: { children?: React.ReactNode }) {
@@ -69,10 +71,14 @@ function Preview({ doc, query }: { doc: Doc; query: string }) {
   const [index, setIndex] = useState(0)
   const [hits, setHits] = useState(0)
   const info = doc.info
+  const fields =
+    doc.store === 'memory-v2' && info.headerEnd
+      ? doc.text.slice(0, info.headerEnd).trim().split('\n').slice(1, -1).join('\n')
+      : ''
   const md = useMemo(
     () =>
       doc.text.length > 350000 ? (
-        <div className="long-source">{doc.text}</div>
+        <div className="long-source">{doc.text.slice(info.bodyStart)}</div>
       ) : (
         <Markdown
           remarkPlugins={[remarkGfm]}
@@ -145,7 +151,7 @@ function Preview({ doc, query }: { doc: Doc; query: string }) {
         </div>
       )}
       <article ref={ref}>
-        <div className="prose">
+        <div className={'prose ' + doc.kind}>
           <h1>{info.title}</h1>
           <div className="byline">
             <span>
@@ -170,6 +176,15 @@ function Preview({ doc, query }: { doc: Doc; query: string }) {
             </blockquote>
           )}
           <div className="markdown">{md}</div>
+          {fields && (
+            <details
+              className="grok-fields"
+              open={!!query && fields.toLowerCase().includes(query.toLowerCase())}
+            >
+              <summary>Служебные поля Grok{info.topic && <span>{info.topic}</span>}</summary>
+              <pre>{fields}</pre>
+            </details>
+          )}
         </div>
       </article>
     </>
@@ -184,6 +199,7 @@ type Props = {
   query: string
   favorite: boolean
   busy: boolean
+  shortcuts: boolean
   draft: string | null
   setDraft: (v: string | null) => void
   toggle: () => void
@@ -204,6 +220,7 @@ export function Reader({
   favorite,
   toggle,
   busy,
+  shortcuts,
   draft,
   setDraft,
   cancel,
@@ -237,6 +254,27 @@ export function Reader({
   }
   const editing = draft !== null
   const [preview, setPreview] = useState<Metadata | null>(null)
+  const [findRequest, setFindRequest] = useState(0)
+  function showFind() {
+    setPreview(null)
+    setFindRequest((n) => n + 1)
+  }
+  useEffect(() => {
+    if (!editing) {
+      setFindRequest(0)
+      return
+    }
+    if (!shortcuts) return
+    function key(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.code === 'KeyF') {
+        event.preventDefault()
+        event.stopPropagation()
+        showFind()
+      }
+    }
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }, [editing, shortcuts])
   async function togglePreview() {
     if (preview || draft === null) {
       setPreview(null)
@@ -245,7 +283,10 @@ export function Reader({
     const area = editor.current
     try {
       const meta = await api.preview(doc.store, doc.path, draft)
-      if (area && editor.current === area && area.value === draft) setPreview(meta)
+      if (area && editor.current === area && area.value === draft) {
+        setFindRequest(0)
+        setPreview(meta)
+      }
     } catch (e) {
       message(String(e))
     }
@@ -271,6 +312,16 @@ export function Reader({
         <div className="tools">
           {editing ? (
             <>
+              <button
+                className={'btn find-trigger' + (findRequest ? ' active' : '')}
+                title="Найти в тексте (Ctrl+F)"
+                aria-keyshortcuts="Control+F"
+                aria-expanded={!!findRequest}
+                onClick={showFind}
+              >
+                <Search />
+                Найти
+              </button>
               <button className="btn" onClick={cancel} disabled={busy}>
                 <X />
                 Отмена
@@ -369,21 +420,17 @@ export function Reader({
             ))}
             <small>{draft.split('\n').length} стр.</small>
           </div>
-          <textarea
-            ref={editor}
-            onKeyDown={(e) => {
-              if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyB' || e.code === 'KeyI')) {
-                e.preventDefault()
-                void format(e.code === 'KeyB' ? 'bold' : 'italic')
-              }
-            }}
-            className="editor"
-            aria-label="Текст Markdown"
-            autoFocus
-            spellCheck={false}
-            readOnly={busy}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+          <DraftEditor
+            api={api}
+            editor={editor}
+            text={draft}
+            change={setDraft}
+            format={format}
+            busy={busy}
+            shortcuts={shortcuts}
+            request={findRequest}
+            close={() => setFindRequest(0)}
+            initial={query}
           />
         </>
       ) : (

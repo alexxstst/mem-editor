@@ -10,20 +10,48 @@ pub struct Info {
     pub category: Option<String>,
     // Индекс в строке WebView, измеренный в кодовых единицах UTF-16.
     pub body_start: usize,
+    pub header_end: usize,
+    pub topic: Option<String>,
+    #[serde(skip)]
+    pub(crate) body_byte: usize,
 }
 
 fn frontmatter(text: &str) -> Option<(&str, &str)> {
-    let rest = text.strip_prefix("---\n")?;
-    let end = rest
-        .split_inclusive('\n')
-        .take_while(|line| line.trim_end() != "---")
-        .map(str::len)
-        .sum::<usize>();
-    let body = rest[end..].strip_prefix("---")?;
-    if !body.is_empty() && !body.starts_with('\n') {
+    let trimmed = text.trim_start_matches(['\r', '\n']);
+    let mut lines = trimmed.split_inclusive('\n');
+    let opening = lines.next()?;
+    if opening.trim_end() != "---" {
         return None;
     }
-    Some((&rest[..end], body.trim_start()))
+    let rest = &trimmed[opening.len()..];
+    let mut end = 0;
+    for line in lines {
+        if line.trim_end() == "---" {
+            let header = &rest[..end];
+            // Пара горизонтальных линий в обычной записи не должна скрывать текст.
+            if !header.lines().any(|l| {
+                l.split_once(':').is_some_and(|(key, _)| {
+                    !key.is_empty()
+                        && key
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+                })
+            }) {
+                return None;
+            }
+            return Some((
+                header,
+                rest[end + line.len()..].trim_start_matches(['\r', '\n']),
+            ));
+        }
+        end += line.len();
+    }
+    None
+}
+
+fn heading_text(line: &str) -> Option<&str> {
+    let title = line.strip_prefix("# ")?.trim();
+    Some(title.strip_prefix("Task Group:").unwrap_or(title).trim())
 }
 
 fn field(header: &str, key: &str) -> Option<String> {
@@ -49,15 +77,13 @@ fn field(header: &str, key: &str) -> Option<String> {
 }
 
 pub fn preview(store: Store, path: &str, text: &str) -> Info {
-    let (meta, mut body) = if store == Store::Claude {
+    let (meta, mut body) = if matches!(store, Store::Claude | Store::Grok) {
         frontmatter(text).unwrap_or(("", text))
     } else {
         ("", text)
     };
-    let heading = body
-        .lines()
-        .find_map(|line| line.strip_prefix("# ").map(str::trim))
-        .map(|s| s.strip_prefix("Task Group:").unwrap_or(s).trim());
+    let header_end = text[..text.len() - body.len()].encode_utf16().count();
+    let heading = body.lines().find_map(heading_text);
     let title = field(meta, "name:")
         .filter(|s| !s.is_empty())
         .or_else(|| heading.filter(|s| !s.is_empty()).map(str::to_owned))
@@ -68,14 +94,19 @@ pub fn preview(store: Store, path: &str, text: &str) -> Info {
                 .trim_end_matches(".md")
                 .replace(['_', '-'], " ")
         });
-    if body.lines().next().and_then(|s| s.strip_prefix("# ")) == Some(title.as_str()) {
-        body = body.split_once('\n').map_or("", |(_, rest)| rest);
+    if body.lines().next().and_then(heading_text) == Some(title.as_str()) {
+        body = body
+            .split_once('\n')
+            .map_or("", |(_, rest)| rest.trim_start_matches(['\r', '\n']));
     }
     Info {
         title,
         description: field(meta, "description:"),
         category: field(meta, "type:"),
         body_start: text[..text.len() - body.len()].encode_utf16().count(),
+        body_byte: text.len() - body.len(),
+        header_end,
+        topic: field(meta, "topic_hint:"),
     }
 }
 

@@ -1,5 +1,7 @@
 //! Ядро редактора. Не зависит от Tauri, WebView и транспорта файлов.
 mod catalog;
+mod find;
+pub use find::{find_in_draft, Matches};
 mod markdown;
 pub use catalog::{Catalog, Document, Page, Query};
 pub use markdown::{format_text, preview, Edit, Format, Info};

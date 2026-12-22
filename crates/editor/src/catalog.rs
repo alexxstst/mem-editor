@@ -157,17 +157,20 @@ impl Indexed {
     }
 
     fn excerpt(&self, q: &str) -> String {
-        let mut text = self.doc.text.as_str();
-        if self.doc.store == Store::Claude && text.starts_with("---\n") {
-            if let Some((_, body)) = text.split_once("\n---\n") {
-                text = body.trim_start();
-            }
-        }
-        if text.starts_with("# ") {
-            text = text.split_once('\n').map_or("", |(_, body)| body);
-        }
+        let text = &self.doc.text[self.info.body_byte..];
         // Показываем только короткий фрагмент, даже для многомегабайтного MEMORY.md.
-        let description = self.info.description.as_deref().unwrap_or("");
+        let description = self
+            .info
+            .description
+            .as_deref()
+            .or_else(|| {
+                if text.trim().is_empty() {
+                    self.info.topic.as_deref()
+                } else {
+                    None
+                }
+            })
+            .unwrap_or("");
         let source = if !q.is_empty() && !description.to_lowercase().contains(q) {
             let lower = text.to_lowercase();
             if let Some(pos) = lower.find(q) {

@@ -87,7 +87,7 @@ atlas/
     'memory-v2',
     'global/observations/_inbox/shortcuts.md',
     660,
-    '# Горячие клавиши\n\nПользователь предпочитает запускать поиск через Ctrl + K, а сохранять изменения через Ctrl + S.',
+    '---\nschema_version: 2\ntype: user\ntopic_hint: "Клавиатура"\nkeywords: ["поиск", "правки"]\n---\n\n# Горячие клавиши\n\nПользователь предпочитает запускать поиск через Ctrl + K, а сохранять изменения через Ctrl + S.',
   ),
   item(
     'memories',
@@ -167,6 +167,18 @@ export function demoApi(start: Partial<Start>): StorageApi {
   const key = (machine: Machine) => JSON.stringify(machine)
   let current = start.empty ? [] : docs
   return {
+    async find(text, query, index) {
+      const first = Math.floor(index / 500) * 500
+      const ranges: [number, number][] = []
+      const regex = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
+      let total = 0
+      if (query)
+        for (const match of text.matchAll(regex)) {
+          if (total++ >= first && ranges.length < 500)
+            ranges.push([match.index, match.index + match[0].length])
+        }
+      return { total, first, ranges }
+    },
     async search(query) {
       return mockSearch(current, query)
     },

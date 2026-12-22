@@ -10,6 +10,7 @@ createRoot(document.getElementById('root')!).render(
       search: (query) => invoke('search', { query }),
       draft: (folder, title) => invoke('create_draft', { folder, title }),
       preview: (store, path, text) => invoke('preview', { store, path, text }),
+      find: (text, query, index) => invoke('find_in_draft', { text, query, index }),
       format: (edit, format) => invoke('format_text', { ...edit, format }),
       recent: (forget) => invoke('recent_servers', { forget }),
       pickKey: () => invoke('choose_identity'),

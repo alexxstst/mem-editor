@@ -138,3 +138,36 @@ fn creates_only_valid_agent_drafts() {
     let grok = c.draft("memory-v2/global/topics", "Планы").unwrap();
     assert_eq!(grok.doc.path, "global/topics/Планы.md");
 }
+
+#[test]
+fn grok_observation_keeps_its_source_and_shows_the_title_once() {
+    let source="---\nschema_version: 2\ntype: user\ntopic_hint: \"Заметки 🐾\"\nkeywords: [\"проект\"]\n---\n\n# Настроить размер текста\n\nОписание";
+    let c = Catalog::new(Library {
+        stores: vec![Store::Grok],
+        docs: vec![doc(Store::Grok, "global/observations/note.md", source, 1)],
+        ..Default::default()
+    });
+    let page = c.search(query("schema_version"));
+    assert_eq!(page.total, 1);
+    let response = serde_json::to_value(&page).unwrap();
+    assert_eq!(response["hits"][0]["excerpt"], "Описание");
+    let active = page.active.unwrap();
+    assert_eq!(active.doc.text, source);
+    assert_eq!(active.info.title, "Настроить размер текста");
+    assert_eq!(active.info.topic.as_deref(), Some("Заметки 🐾"));
+    assert_eq!(
+        active.info.header_end,
+        source.split('#').next().unwrap().encode_utf16().count()
+    );
+    assert_eq!(
+        active.info.body_start,
+        source.encode_utf16().count() - "Описание".encode_utf16().count()
+    );
+    for text in [
+        "---\nОписание\n---\n\nОбычный текст",
+        "---\nschema_version: 2\nНе закрыто",
+    ] {
+        let info = mem_editor_core::preview(Store::Grok, "note.md", text);
+        assert_eq!((info.header_end, info.body_start), (0, 0));
+    }
+}

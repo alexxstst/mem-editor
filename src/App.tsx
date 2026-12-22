@@ -412,7 +412,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
       }
       if (busy) return
       if (e.ctrlKey || e.metaKey) {
-        if (e.code === 'KeyK' || e.code === 'KeyF') {
+        if (e.code === 'KeyK' || (e.code === 'KeyF' && draft === null)) {
           e.preventDefault()
           search.current?.focus()
           search.current?.select()
@@ -721,6 +721,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
               root={library.roots?.[active.store]}
               backup={backup?.id === active.id && backup.version === active.version ? backup : null}
               query={q}
+              shortcuts={!dialog && !demoHidden}
               favorite={favorites.includes(active.id)}
               toggle={() => toggleStar(active)}
               busy={busy || searching}
@@ -938,7 +939,10 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
             ))}
           <div className="shortcuts">
             <span>
-              Поиск <kbd>Ctrl K</kbd>
+              По памяти <kbd>Ctrl K</kbd>
+            </span>
+            <span>
+              В тексте <kbd>Ctrl F</kbd>
             </span>
             <span>
               Сохранить <kbd>Ctrl S</kbd>

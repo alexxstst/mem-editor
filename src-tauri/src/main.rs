@@ -115,6 +115,17 @@ async fn preview(store: Store, path: String, text: String) -> Info {
 }
 
 #[tauri::command]
+async fn find_in_draft(
+    text: String,
+    query: String,
+    index: usize,
+) -> Result<mem_editor_core::Matches> {
+    tokio::task::spawn_blocking(move || mem_editor_core::find_in_draft(&text, &query, index))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn format_text(text: String, start: usize, end: usize, format: Format) -> Result<Edit> {
     mem_editor_core::format_text(text, start, end, format)
 }
@@ -162,6 +173,7 @@ fn main() {
             search,
             create_draft,
             preview,
+            find_in_draft,
             format_text,
             recent_servers,
             dependencies::dependencies,

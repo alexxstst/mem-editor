@@ -2,11 +2,14 @@
 import type { Change, Doc, Edit, Format, Page, Query, Store, Kind } from '../src/model'
 
 export function metadata(store: Store, text: string) {
-  const header = store === 'claude' ? text.match(/^---\n[\s\S]*?\n---\n\s*/)?.[0] : ''
+  const header =
+    store === 'claude' || store === 'memory-v2' ? text.match(/^---\n[\s\S]*?\n---\n\s*/)?.[0] : ''
   const title = header?.match(/^name: (.*)$/m)?.[1] || text.match(/^# (.*)$/m)?.[1] || 'Заметка'
   const body = text.slice(header?.length ?? 0)
   return {
     title,
+    headerEnd: header?.length ?? 0,
+    topic: header?.match(/^topic_hint: (.*)$/m)?.[1]?.replaceAll('"', ''),
     description: header?.match(/^description: (.*)$/m)?.[1],
     type: header?.match(/^type: (.*)$/m)?.[1],
     bodyStart: text.length - body.length + (body.startsWith('# ' + title + '\n') ? title.length + 3 : 0),
@@ -84,7 +87,11 @@ export function mockSearch(docs: Doc[], query: Query): Page {
   const hits = results.slice(0, limit).map((d) => ({
     ...d,
     title: d.info.title,
-    excerpt: ((d.info.description || '') + ' ' + d.text.slice(d.info.bodyStart))
+    excerpt: (
+      (d.info.description || (d.text.slice(d.info.bodyStart).trim() ? '' : d.info.topic) || '') +
+      ' ' +
+      d.text.slice(d.info.bodyStart)
+    )
       .replace(/[*#`>]/g, '')
       .trim()
       .slice(0, 200),
