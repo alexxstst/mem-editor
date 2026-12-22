@@ -2508,7 +2508,7 @@ checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
 
 [[package]]
 name = "mem-editor"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "chrono",
  "dirs",
@@ -2540,7 +2540,7 @@ dependencies = [
 
 [[package]]
 name = "mem-editor-core"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "chrono",
  "regex",

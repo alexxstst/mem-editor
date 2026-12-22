@@ -142,7 +142,9 @@ impl Release {
 
 #[tauri::command]
 pub async fn check_update(state: tauri::State<'_, Updates>) -> Result<Option<String>> {
-    if !cfg!(feature = "custom-protocol") {
+    // Tauri CLI enables tauri/custom-protocol directly, without enabling
+    // this crate's optional feature of the same name.
+    if tauri::is_dev() {
         return Err("Для проверки нужна готовая сборка.".into());
     }
     let mut slot = state.0.lock().await;

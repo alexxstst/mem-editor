@@ -1,6 +1,6 @@
 [package]
 name = "mem-editor-core"
-version = "0.7.1"
+version = "0.7.2"
 edition = "2021"
 description = "Markdown memory editor and in-memory search for Codex, Grok and Claude Code"
 

@@ -37,7 +37,7 @@ Click the **down arrow next to Mem Editor** to check the [latest stable release]
 
 Automatic checks run on startup and every six hours. Background downloads install when you quit. Click the arrow to install sooner. To turn off automatic checks, clear **Update automatically from GitHub** in Settings. The arrow still works.
 
-If you have v0.6.0, use **? → Настройки и справка → Проверить обновления** and quit to install. If you have an earlier version, download the latest build manually once.
+On Windows, if you have v0.7.1 or earlier, download the latest ZIP once, quit the editor and extract the archive. Earlier builds could incorrectly report that a packaged build was required. Linux builds support automatic updates from v0.6.0.
 
 The program folder must be writable. The updater verifies the Ed25519 signature on the payload in `update.json` and the SHA-256 digest of the archive before replacing the local executable. It leaves notes, settings and remote machines untouched. Requests to GitHub over HTTPS include the application version in the User-Agent. Notes, file paths and saved servers stay private. Local editing works offline.
 
