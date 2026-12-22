@@ -19,11 +19,11 @@ for tool in apt-get dnf pacman zypper; do
   if command -v "$tool" >/dev/null; then manager=$tool; break; fi
 done
 case "$manager" in
-  apt-get) gtk=libgtk-3-0; webkit=libwebkit2gtk-4.1-0; ssh=openssh-client; sftp=openssh-sftp-server ;;
-  dnf) gtk=gtk3; webkit=webkit2gtk4.1; ssh=openssh-clients; sftp=openssh-server ;;
-  pacman) gtk=gtk3; webkit=webkit2gtk-4.1; ssh=openssh; sftp=openssh ;;
-  zypper) gtk=libgtk-3-0; webkit=libwebkit2gtk-4_1-0; ssh=openssh-clients; sftp=openssh-server ;;
-  *) gtk=gtk3; webkit=webkit2gtk-4.1; ssh=openssh-client; sftp=openssh-server ;;
+  apt-get) ssl=libssl3; gtk=libgtk-3-0; webkit=libwebkit2gtk-4.1-0; ssh=openssh-client; sftp=openssh-sftp-server ;;
+  dnf) ssl=openssl-libs; gtk=gtk3; webkit=webkit2gtk4.1; ssh=openssh-clients; sftp=openssh-server ;;
+  pacman) ssl=openssl; gtk=gtk3; webkit=webkit2gtk-4.1; ssh=openssh; sftp=openssh ;;
+  zypper) ssl=libopenssl3; gtk=libgtk-3-0; webkit=libwebkit2gtk-4_1-0; ssh=openssh-clients; sftp=openssh-server ;;
+  *) ssl=openssl; gtk=gtk3; webkit=webkit2gtk-4.1; ssh=openssh-client; sftp=openssh-server ;;
 esac
 test_sftp() {
   for path in /usr/lib/openssh/sftp-server /usr/lib/ssh/sftp-server /usr/libexec/openssh/sftp-server /usr/libexec/sftp-server /usr/lib64/ssh/sftp-server; do
@@ -58,6 +58,7 @@ probe() {
   else
     report 'GTK 3' "$gtk" false test_lib libgtk-3.so.0
     report 'WebKitGTK 4.1' "$webkit" false test_lib libwebkit2gtk-4.1.so.0
+    report 'OpenSSL 3' "$ssl" false test_lib libssl.so.3
     report 'OpenSSH Client' "$ssh" true ssh -V
   fi
   if [ "$json" -eq 1 ]; then printf ']\n'; fi

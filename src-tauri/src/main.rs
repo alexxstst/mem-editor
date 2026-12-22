@@ -8,6 +8,7 @@ mod ssh;
 #[cfg(test)]
 mod tests;
 mod tray;
+mod update;
 
 use connections::{Connections, Profile};
 use library::{Change, Removal, Result, Roots, Store};
@@ -151,11 +152,14 @@ async fn choose_identity() -> Option<String> {
 }
 
 fn main() {
+    #[cfg(windows)]
+    update::cleanup_previous();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             tray::restore(app)
         }))
         .manage(Connections::default())
+        .manage(update::Updates::default())
         .manage(Mutex::new(Editor::default()))
         .setup(|app| {
             // Отсутствие системного трея не должно мешать работе редактора.
@@ -165,6 +169,9 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            update::check_update,
+            update::download_update,
+            update::apply_update,
             tray::hide_to_tray,
             tray::set_minimize_to_tray,
             load_library,

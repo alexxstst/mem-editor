@@ -29,3 +29,7 @@ export const Observation: Story = {
   name: 'Наблюдение Grok',
   args: { theme: 'dark', filter: 'Grok', query: 'Горячие клавиши' },
 }
+export const Update: Story = {
+  name: 'Обновление с GitHub',
+  args: { dialog: 'help', update: true },
+}

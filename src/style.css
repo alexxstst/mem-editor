@@ -1529,3 +1529,27 @@ dialog hr {
     height: 24px;
   }
 }
+.updates h3 span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.updates h3 svg {
+  color: var(--accent);
+}
+dialog p.update-error {
+  color: var(--warn);
+}
+.update-ready {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  flex-shrink: 0;
+  background: var(--select);
+  color: var(--accent);
+  font-size: 12px;
+  padding: 9px;
+  margin-top: 8px;
+  border-radius: 8px;
+}

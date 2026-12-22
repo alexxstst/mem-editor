@@ -44,6 +44,7 @@ import {
 } from './model'
 import { ConnectionsDialog, DependenciesDialog } from './Settings'
 import { Brand, FileIcon, Logo } from './icons'
+import { UpdateSettings, useUpdates } from './Updates'
 import { Reader } from './Reader'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { invoke } from '@tauri-apps/api/core'
@@ -52,6 +53,7 @@ import { listen } from '@tauri-apps/api/event'
 type Filter = 'all' | 'stars' | Agent | Kind
 type DialogName = 'dependencies' | 'ssh' | 'new' | 'help' | 'discard' | 'warnings' | 'delete' | null
 export type Start = {
+  update?: boolean
   empty?: boolean
   theme?: Theme
   query?: string
@@ -103,6 +105,7 @@ function Highlight({ text, q }: { text: string; q: string }) {
 }
 
 export function App({ api, start }: { api: StorageApi; start?: Start }) {
+  const updates = useUpdates(!!start, start?.update)
   const [library, setLibrary] = useState<Library>({ warnings: [] })
   const [page, setPage] = useState<Page>(empty)
   const [searching, setSearching] = useState(false)
@@ -355,6 +358,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
   }
   const beforeClose = useRef((_forceExit: boolean) => {})
   beforeClose.current = (forceExit) => {
+    if (updates.installing) return
     if (!forceExit && trayOnClose) {
       void minimizeToTray()
       return
@@ -364,7 +368,21 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
       notify('Дождитесь завершения операции')
       return
     }
-    const quit = () => {
+    const quit = async () => {
+      if (updates.ready) {
+        setDialog(null)
+        setBusy(true)
+        const installed = await updates.install()
+        setBusy(false)
+        if (!installed) {
+          setDialog('help')
+          return
+        }
+        if (start) {
+          notify('Демонстрация обновления. Storybook остаётся открытым.')
+          return
+        }
+      }
       if (start) {
         setDialog(null)
         notify('Демонстрация выхода. Storybook остаётся открытым.')
@@ -532,6 +550,11 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
             )
           })}
         </nav>
+        {updates.ready && (
+          <button className="update-ready" onClick={() => setDialog('help')}>
+            <ArrowDownToLine /> Версия {updates.status.version} готова
+          </button>
+        )}
         <div className="sidebar-bottom">
           <div className="theme">
             {(
@@ -900,6 +923,8 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
       )}
       {dialog === 'help' && (
         <Modal title="Настройки и справка" close={close}>
+          <UpdateSettings updates={updates} quit={() => beforeClose.current(true)} busy={busy} />
+          <hr />
           <label className="tray-pref">
             <input type="checkbox" checked={trayOnClose} onChange={(e) => setCloseMode(e.target.checked)} />
             Сворачивать в трей при закрытии окна
@@ -916,10 +941,12 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
             Ctrl+Shift+M скрывает окно. Нажмите на значок Mem Editor в трее или запустите программу ещё раз,
             чтобы вернуться к работе.
           </p>
-          <button className="btn" onClick={() => beforeClose.current(true)}>
-            <Power />
-            Выйти из приложения
-          </button>
+          {!updates.ready && (
+            <button className="btn" onClick={() => beforeClose.current(true)}>
+              <Power />
+              Выйти из приложения
+            </button>
+          )}
           <hr />
           <p>
             Поиск работает по заголовкам, путям и содержимому Markdown в выбранном разделе. Для поиска по
@@ -927,7 +954,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
           </p>
           <p>
             Сводки и реестры могут обновляться агентом. Для новых правил создайте заметку через «+». Копии
-            изменённых файлов остаются на выбранном компьютере.
+            сохраняются на выбранном компьютере, только если поставить флажок перед операцией.
           </p>
           {library.roots &&
             Object.entries(library.roots).map(([id, path]) => (
@@ -951,6 +978,11 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
               Отмена <kbd>Esc</kbd>
             </span>
           </div>
+        </Modal>
+      )}
+      {updates.installing && (
+        <Modal title="Обновление Mem Editor" close={() => {}}>
+          <p>Устанавливаем версию {updates.status.version}…</p>
         </Modal>
       )}
       {dialog === 'warnings' && (

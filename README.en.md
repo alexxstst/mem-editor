@@ -15,7 +15,7 @@ Read, search and edit the Markdown memories of **Codex, Claude Code and Grok Bui
 
 **Windows** — Extract the ZIP and open `mem-editor.exe`. WebView2 Runtime is required. If the application does not open, run `Dependencies.cmd` from the same directory.
 
-**Linux** — Extract the archive using `tar -xzf mem-editor-linux-x64.tar.gz` and run `./mem-editor` in a graphical session. The x64 build was tested on Debian 12 with GTK 3 and WebKitGTK 4.1.
+**Linux** — Extract the archive using `tar -xzf mem-editor-linux-x64.tar.gz` and run `./mem-editor` in a graphical session. The x64 build was tested on Debian 12 with GTK 3, WebKitGTK 4.1 and OpenSSL 3.
 
 The package icon in the lower left opens the dependency checker. Click **Установить** to review missing packages and confirm installation. The same checks work before the first launch using the scripts in the archives.
 
@@ -26,6 +26,14 @@ The package icon in the lower left opens the dependency checker. Click **Уст�
 | Remote Linux server | `sh dependencies.sh --server --check` | `sh dependencies.sh --server --install` |
 
 Windows uses WinGet for WebView2 and Windows Capabilities for OpenSSH Client. Linux supports apt, dnf, pacman and zypper. Installation may require administrator approval. For a remote server, copy `dependencies.sh` from either archive to the server and run it there. Server mode looks for the SFTP executable or a readable `internal-sftp` configuration and can install a missing package. Configure SSH and SFTP access separately.
+
+## Automatic updates from GitHub
+
+From v0.6.0 onwards, Mem Editor checks the [latest stable release](https://github.com/alexxstst/mem-editor/releases/latest) on startup and every six hours. Users of earlier versions need to download the new build once. In **? → Настройки и справка**, turn off **Обновлять автоматически с GitHub** to disable automatic checks. Use **Проверить обновления** for a manual check and **Загрузить обновление** to download a newer version when automatic updates are off.
+
+The editor keeps the verified update in memory and shows a notice in the lower left. Save your work and choose **Установить и выйти**, or simply quit. Minimizing to the tray postpones installation. The existing unsaved changes prompt still applies. Open the editor again to use the new version.
+
+The program folder must be writable. The updater verifies the Ed25519 signature on the payload in `update.json` and the SHA-256 digest of the archive before replacing the local executable. It leaves notes, settings and remote machines untouched. Requests to GitHub over HTTPS include the application version in the User-Agent. Notes, file paths and saved servers stay private. Local editing works offline.
 
 ## System tray
 
@@ -87,7 +95,7 @@ The application handles local files, SSH, conflict checks, backups and the syste
 
 ## Build and test
 
-Install Node.js 24, npm, stable Rust and the [Tauri build prerequisites](https://v2.tauri.app/start/prerequisites/). The desktop runtime installers above do not install development tools.
+Install Node.js 24, npm, stable Rust and the [Tauri build prerequisites](https://v2.tauri.app/start/prerequisites/). On Linux, include the OpenSSL development headers. The desktop runtime installers above do not install development tools.
 
 ```sh
 npm ci
@@ -106,3 +114,7 @@ cargo test --locked --workspace
 ```
 
 The [local Storybook](http://127.0.0.1:6006/?path=/story/mem-editor--light) uses fictional data and simulated SSH and package installation. Run optional SSH tests only in a fresh disposable Linux container with OpenSSH Server, SFTP, OpenSSL and Tauri build dependencies. Run `sh tests/ssh-fixture.sh` as root inside the container, then `cargo test -p mem-editor ssh_round_trip -- --ignored --test-threads=1`. The fixture creates a temporary user, keys and a loopback-only SSH server.
+
+## Signing releases
+
+Place the final `mem-editor-windows-x64.zip` and `mem-editor-linux-x64.tar.gz` under `release/v<version>/`. Run `node scripts/sign-update.mjs` on the maintainer’s trusted signing machine. Keep `~/.mem-editor-signing/ed25519.pem` outside the repository and maintain a secure backup. The script checks the key against `src-tauri/update.pub`. Attach the resulting `update.json`, both archives and `SHA256SUMS.txt` to the same `v<version>` release before marking it latest.

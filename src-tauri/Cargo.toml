@@ -1,6 +1,6 @@
 [package]
 name = "mem-editor"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 description = "Local desktop Markdown editor for Codex, Grok and Claude Code memory"
 default-run = "mem-editor"
@@ -28,7 +28,16 @@ tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "process
 russh = { version = "0.66.2", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "key-rsa", "key-ecdsa", "key-encryption", "hash-sha1", "kex-ecdh"] }
 rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
 zeroize = "1"
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "system-proxy"] }
+ring = "0.17"
+hex = "0.4"
+semver = { version = "1", features = ["serde"] }
+
+[target.'cfg(windows)'.dependencies]
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+flate2 = "1"
+tar = { version = "0.4", default-features = false }
 zbus = "5.9"
 gtk = "0.19"
