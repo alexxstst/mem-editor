@@ -110,7 +110,15 @@ async fn latest(current: &str) -> Result<Option<Release>> {
     if !cfg!(target_arch = "x86_64") {
         return Err("Автообновление доступно только для x64.".into());
     }
-    let bytes = get(format!("{RELEASES}/latest/download/update.json"), 8192, 25).await?;
+    // GitHub can cache the latest-release redirect even with Cache-Control: no-cache.
+    // Use a fresh URL for the small signed manifest. Archives keep their versioned URLs.
+    let now = chrono::Utc::now().timestamp();
+    let bytes = get(
+        format!("{RELEASES}/latest/download/update.json?check={now}"),
+        8192,
+        25,
+    )
+    .await?;
     let key = hex::decode(PIN.trim()).map_err(|_| BAD_SIGNATURE)?;
     let current = Version::parse(current).map_err(|_| "Неизвестная версия программы.")?;
     verified(&bytes, &key, &current, std::env::consts::OS)
