@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { test, expect, type Page } from '@playwright/test'
+
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 
 async function open(page: Page, story = 'light') {
   await page.goto('/iframe.html?id=mem-editor--' + story + '&viewMode=story')
@@ -149,6 +152,7 @@ test('Сворачивание в трей сохраняет черновик, 
   await open(page, 'editor')
   const editor = page.getByLabel('Текст Markdown')
   await editor.fill('# Несохранённая заметка')
+  await page.getByRole('button', { name: 'Настройки', exact: true }).click()
   await page.getByRole('button', { name: 'Свернуть в трей' }).click()
   await page.getByRole('button', { name: 'Показать Mem Editor' }).click()
   await expect(editor).toHaveValue('# Несохранённая заметка')
@@ -158,15 +162,11 @@ test('Сворачивание в трей сохраняет черновик, 
   await page.getByRole('button', { name: 'Продолжить правку' }).click()
   await expect(editor).toHaveValue('# Несохранённая заметка')
   await page.getByTitle('Настройки и справка').click()
-  const toggle = page.getByLabel('Сворачивать в трей при закрытии окна')
   const minimize = page.getByLabel('Сворачивать в трей кнопкой «−»')
   await expect(minimize).toBeChecked()
   await minimize.uncheck()
-  await expect(toggle).not.toBeChecked()
-  await toggle.check()
   await page.getByRole('button', { name: 'Закрыть' }).click()
   await page.getByTitle('Настройки и справка').click()
-  await expect(toggle).toBeChecked()
   await expect(minimize).not.toBeChecked()
 })
 
@@ -364,4 +364,82 @@ test('Проверка обновлений при актуальной верс
   await page.getByText('Проверить обновления').click()
   await expect(page.getByText('Установлена последняя версия.')).toBeVisible()
   await expect(page.getByText('Установить и выйти')).toHaveCount(0)
+})
+
+test('Кнопка у названия показывает версию и проверяет обновления без закрытия редактора', async ({
+  page,
+}) => {
+  await open(page, 'editor')
+  await expect(page.locator('.brand small')).toHaveText('v' + version)
+  const draft = page.getByLabel('Текст Markdown')
+  await draft.fill('# Черновик')
+  await page.locator('.brand').getByRole('button', { name: 'Проверить обновления' }).click()
+  await expect(page.getByText('Установлена последняя версия.')).toBeVisible()
+  await expect(draft).toHaveValue('# Черновик')
+  await expect(page.locator('dialog,.demo-tray')).toHaveCount(0)
+})
+
+test('Установка из шапки сохраняет правки и запрашивает подтверждение перед перезапуском', async ({
+  page,
+}) => {
+  await open(page, 'manual-update')
+  const draft = page.getByLabel('Текст Markdown')
+  await draft.fill('# Черновик')
+  const button = page.locator('.brand .check-update')
+  await expect(button).toHaveAttribute('title', 'Установить обновление')
+  await button.click()
+  await expect(page.locator('.update-ready')).toContainText('Перезапустить · v1.0.0')
+  await expect(page.locator('.brand small')).toHaveText('v' + version)
+  await expect(draft).toHaveValue('# Черновик')
+  await button.click()
+  await page.getByText('Продолжить правку').click()
+  await expect(draft).toHaveValue('# Черновик')
+})
+
+test('При выключенной автоматике кнопка проверяет, скачивает и устанавливает за один раз', async ({
+  page,
+}) => {
+  await open(page, 'update')
+  await page.getByLabel('Обновлять автоматически с GitHub').uncheck()
+  await page.getByRole('button', { name: 'Закрыть' }).click()
+  await page.locator('.brand .check-update').click()
+  await expect(page.locator('.update-ready')).toContainText('Перезапустить · v1.0.0')
+  await expect(page.locator('dialog,.demo-tray')).toHaveCount(0)
+})
+
+test('Выбор при закрытии окна можно отменить, свернуть в трей или выйти', async ({ page }) => {
+  await open(page, 'close')
+  const dialog = page.getByRole('dialog', { name: 'Закрыть Mem Editor?' })
+  await expect(dialog.getByText('Свернуть в трей')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await open(page, 'close')
+  await page.getByText('Свернуть в трей', { exact: true }).click()
+  await expect(page.locator('.demo-tray')).toBeVisible()
+  await page.getByText('Показать Mem Editor').click()
+  await expect(page.getByLabel('Текст Markdown')).toBeVisible()
+  await open(page, 'close')
+  await page.getByText('Выйти', { exact: true }).click()
+  await expect(page.getByText(/Демонстрация выхода/)).toBeVisible()
+})
+
+test('Переключение языка сохраняет текст, режим редактирования и локализует поиск', async ({ page }) => {
+  await open(page, 'editor')
+  const draft = page.getByLabel('Текст Markdown')
+  await draft.fill('# Запись из проекта\nМой текст')
+  await page.getByRole('button', { name: 'Настройки', exact: true }).click()
+  await page.getByLabel('Язык интерфейса').selectOption('en')
+  await expect(page.getByRole('dialog', { name: 'Settings and help' })).toBeVisible()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(page.getByLabel('Markdown text')).toHaveValue('# Запись из проекта\nМой текст')
+  await expect(page.getByPlaceholder('Search memory')).toBeVisible()
+  await expect(page.locator('.brand .check-update')).toHaveAttribute('title', 'Check for updates')
+  await page.keyboard.press('Control+f')
+  await page.getByLabel('Find in text').fill('текст')
+  await expect(page.locator('.draft-field span')).toHaveText('1 of 1')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByLabel('Interface language').selectOption('ru')
+  await page.getByRole('button', { name: 'Закрыть', exact: true }).click()
+  await expect(page.locator('.draft-field span')).toHaveText('1 из 1')
+  await expect(draft).toHaveValue('# Запись из проекта\nМой текст')
 })

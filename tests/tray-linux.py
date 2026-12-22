@@ -100,14 +100,18 @@ def check(program):
             subprocess.run([program], env=env, check=True, timeout=6)
             wait_for(visible, 'second launch restores original window')
             assert app.poll() is None
-            # Для окна 1380×900 открываем «Настройки и справка» внизу панели.
+            # Крестик открывает диалог. Escape возвращает в редактор.
             window = subprocess.check_output(['xdotool', 'getactivewindow'], text=True).strip()
-            subprocess.run(['xdotool', 'mousemove', '--window', window, '206', '874',
-                            'click', '1'], check=True)
-            time.sleep(0.35)
-            subprocess.run(['xdotool', 'key', '--delay', '120', 'Tab', 'space', 'Escape'], check=True)
-            time.sleep(0.3)
             subprocess.run(['xdotool', 'key', 'alt+F4'], check=True)
+            time.sleep(0.65)
+            assert visible(), 'closed without a choice'
+            subprocess.run(['xdotool', 'key', 'Escape'], check=True)
+            time.sleep(0.3)
+            assert visible()
+            subprocess.run(['xdotool', 'key', 'alt+F4'], check=True)
+            time.sleep(0.6)
+            # У диалога по умолчанию выбран безопасный вариант «Свернуть в трей».
+            subprocess.run(['xdotool', 'key', 'Return'], check=True)
             wait_for(lambda: not visible(), 'close to tray')
             assert app.poll() is None
             item.Activate(0, 0, dbus_interface='org.kde.StatusNotifierItem')

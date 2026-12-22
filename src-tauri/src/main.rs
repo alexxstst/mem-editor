@@ -140,8 +140,12 @@ async fn recent_servers(
 }
 
 #[tauri::command]
-async fn choose_identity() -> Option<String> {
-    let mut dialog = rfd::AsyncFileDialog::new().set_title("Выберите закрытый ключ SSH");
+async fn choose_identity(english: bool) -> Option<String> {
+    let mut dialog = rfd::AsyncFileDialog::new().set_title(if english {
+        "Choose an SSH private key"
+    } else {
+        "Выберите закрытый ключ SSH"
+    });
     if let Ok(roots) = Roots::local() {
         dialog = dialog.set_directory(roots.home.join(".ssh"))
     }
@@ -172,6 +176,8 @@ fn main() {
             update::check_update,
             update::download_update,
             update::apply_update,
+            update::restart_updated,
+            tray::set_tray_language,
             tray::hide_to_tray,
             tray::set_minimize_to_tray,
             load_library,

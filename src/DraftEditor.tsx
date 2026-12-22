@@ -1,3 +1,4 @@
+import { useLocale } from './locale'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, Search, X } from 'lucide-react'
 import type { Format, Matches, StorageApi } from './model'
@@ -29,6 +30,7 @@ export function DraftEditor({
   close,
   initial,
 }: Props) {
+  const { t, localError } = useLocale()
   const input = useRef<HTMLInputElement>(null)
   const overlay = useRef<HTMLDivElement>(null)
   const navigate = useRef(false)
@@ -186,41 +188,41 @@ export function DraftEditor({
   return (
     <>
       {open && (
-        <div className="draft-find" role="search" aria-label="Поиск в черновике">
+        <div className="draft-find" role="search" aria-label={t('Поиск в черновике')}>
           <div className="draft-field">
             <Search />
             <input
               ref={input}
               value={term}
               maxLength={512}
-              placeholder="Найти в тексте"
-              aria-label="Найти в тексте"
+              placeholder={t('Найти в тексте')}
+              aria-label={t('Найти в тексте')}
               onChange={(event) => search(event.target.value)}
               autoComplete="off"
               spellCheck={false}
             />
             <span aria-live="polite" className={term && hits?.total === 0 ? 'no-matches' : ''}>
-              {error ||
+              {localError(error) ||
                 (!term
                   ? ''
                   : !hits
                     ? '…'
                     : hits.total === 0
-                      ? 'Не найдено'
-                      : index + 1 + ' из ' + hits.total)}
+                      ? t('Не найдено')
+                      : index + 1 + t(' из ') + hits.total)}
             </span>
           </div>
           <button
-            title="Предыдущее совпадение (Shift+Enter)"
+            title={t('Предыдущее совпадение (Shift+Enter)')}
             disabled={!hits?.total}
             onClick={() => jump(-1)}
           >
             <ArrowUp />
           </button>
-          <button title="Следующее совпадение (Enter)" disabled={!hits?.total} onClick={() => jump(1)}>
+          <button title={t('Следующее совпадение (Enter)')} disabled={!hits?.total} onClick={() => jump(1)}>
             <ArrowDown />
           </button>
-          <button title="Закрыть поиск (Esc)" onClick={dismiss}>
+          <button title={t('Закрыть поиск (Esc)')} onClick={dismiss}>
             <X />
           </button>
         </div>
@@ -234,7 +236,7 @@ export function DraftEditor({
         <textarea
           ref={editor}
           className="editor"
-          aria-label="Текст Markdown"
+          aria-label={t('Текст Markdown')}
           autoFocus
           spellCheck={false}
           readOnly={busy}

@@ -2,7 +2,7 @@
 
 [Русский](README.md) · [English](README.en.md)
 
-Read, search and edit the Markdown memories of **Codex, Claude Code and Grok Build**. The editor is written in Rust with a React and TypeScript interface hosted by Tauri 2. It runs locally on Windows and Linux and can also open a Linux home directory over SSH. The current interface is in Russian.
+Read, search and edit the Markdown memories of **Codex, Claude Code and Grok Build**. The editor is written in Rust with a React and TypeScript interface hosted by Tauri 2. It runs locally on Windows and Linux and can also open a Linux home directory over SSH. The interface is available in English and Russian.
 
 [Windows x64 ZIP](https://github.com/alexxstst/mem-editor/releases/latest/download/mem-editor-windows-x64.zip) · [Linux x64 tar.gz](https://github.com/alexxstst/mem-editor/releases/latest/download/mem-editor-linux-x64.tar.gz) · [Release notes and checksums](https://github.com/alexxstst/mem-editor/releases/latest)
 
@@ -17,7 +17,7 @@ Read, search and edit the Markdown memories of **Codex, Claude Code and Grok Bui
 
 **Linux** — Extract the archive using `tar -xzf mem-editor-linux-x64.tar.gz` and run `./mem-editor` in a graphical session. The x64 build was tested on Debian 12 with GTK 3, WebKitGTK 4.1 and OpenSSL 3.
 
-The package icon in the lower left opens the dependency checker. Click **Установить** to review missing packages and confirm installation. The same checks work before the first launch using the scripts in the archives.
+The package icon in the lower left opens the dependency checker. Click **Install** to review missing packages and confirm installation. The same checks work before the first launch using the scripts in the archives.
 
 | Run on | Check | Install missing packages |
 | --- | --- | --- |
@@ -27,23 +27,27 @@ The package icon in the lower left opens the dependency checker. Click **Уст�
 
 Windows uses WinGet for WebView2 and Windows Capabilities for OpenSSH Client. Linux supports apt, dnf, pacman and zypper. Installation may require administrator approval. For a remote server, copy `dependencies.sh` from either archive to the server and run it there. Server mode looks for the SFTP executable or a readable `internal-sftp` configuration and can install a missing package. Configure SSH and SFTP access separately.
 
-## Automatic updates from GitHub
+## Language and version
 
-From v0.6.0 onwards, Mem Editor checks the [latest stable release](https://github.com/alexxstst/mem-editor/releases/latest) on startup and every six hours. Users of earlier versions need to download the new build once. In **? → Настройки и справка**, turn off **Обновлять автоматически с GitHub** to disable automatic checks. Use **Проверить обновления** for a manual check and **Загрузить обновление** to download a newer version when automatic updates are off.
+The version of the running client appears under **Mem Editor** in the top left. Click the gear in the lower left and select **English** or **Русский** under **Interface language** (Язык интерфейса). The interface and tray menu switch immediately. The app remembers the choice locally and leaves note content unchanged.
 
-The editor keeps the verified update in memory and shows a notice in the lower left. Save your work and choose **Установить и выйти**, or simply quit. Minimizing to the tray postpones installation. The existing unsaved changes prompt still applies. Open the editor again to use the new version.
+## Updates from GitHub
+
+Click the **down arrow next to Mem Editor** to check the [latest stable release](https://github.com/alexxstst/mem-editor/releases/latest). If your version is current, you can continue working. When a newer version is available, the button downloads, verifies and installs it. Your draft stays open. Save your work and click **Restart** in the sidebar to use the new version. Until then, the running version stays under the app name and the installed version appears beside the restart button.
+
+Automatic checks run on startup and every six hours. Background downloads install when you quit. Click the arrow to install sooner. To turn off automatic checks, clear **Update automatically from GitHub** in Settings. The arrow still works.
+
+If you have v0.6.0, use **? → Настройки и справка → Проверить обновления** and quit to install. If you have an earlier version, download the latest build manually once.
 
 The program folder must be writable. The updater verifies the Ed25519 signature on the payload in `update.json` and the SHA-256 digest of the archive before replacing the local executable. It leaves notes, settings and remote machines untouched. Requests to GitHub over HTTPS include the application version in the User-Agent. Notes, file paths and saved servers stay private. Local editing works offline.
 
 ## System tray
 
-By default the standard **−** button minimizes the window to the system tray. To use the taskbar, open **? → Настройки и справка** and clear **Сворачивать в трей кнопкой «−»**.
+The close button and **Alt+F4** offer **Minimize to tray** and **Quit**. Press **Esc** to return to the editor. Quitting with unsaved edits requires a separate confirmation.
 
-The down arrow next to **Mem Editor** and **Ctrl+Shift+M** always request the tray. The window hides with your draft intact. Click the tray icon, select **Показать Mem Editor** from the tray menu, or launch the program again to restore the window.
+The **−** button minimizes to the tray by default. To use the taskbar instead, open Settings and clear **Minimize to the tray with the “−” button**. **Ctrl+Shift+M** and **Minimize to tray** in Settings hide the window with your draft intact. Click the tray icon, select **Show Mem Editor** from its menu, or launch the program again to restore the window.
 
-By default, the close button exits the application. Open **? → Настройки и справка** and enable **Сворачивать в трей при закрытии окна** to hide the window on close instead. This setting persists locally. Choose **Выйти** from the tray menu or **Выйти из приложения** in settings to quit. The editor asks before discarding unsaved changes.
-
-On Linux, use a panel with StatusNotifier support. If that panel is unavailable, **−** minimizes normally. An explicit request to hide in the tray keeps the window open and turns off close-to-tray.
+On Linux, use a panel with StatusNotifier support. If that panel is unavailable, **−** minimizes normally. An explicit request to hide in the tray keeps the window open.
 
 ## What you can edit
 
@@ -53,29 +57,29 @@ On Linux, use a panel with StatusNotifier support. If that panel is unavailable,
 | Claude Code | `~/.claude/projects/<id>/memory/` and `~/.claude/CLAUDE.md`. Respects `CLAUDE_CONFIG_DIR` locally |
 | Grok Build | `~/.grok/memory-v2/global/` and `~/.grok/memory-v2/workspaces/<id>/` |
 
-Use **Все записи** to search the entire library or pick an agent and scope. Ctrl+K searches titles, paths and source text. Ctrl+F does the same while reading. Use the arrows above the document to move between visible matches. Expand **Служебные поля Grok** to see a Grok observation’s metadata.
+Use **All entries** to search the entire library or pick an agent and scope. Ctrl+K searches titles, paths and source text. Ctrl+F does the same while reading. Use the arrows above the document to move between visible matches. Expand **Grok metadata** to see a Grok observation’s metadata.
 
-**Изменить** opens the Markdown source, including metadata. Use Ctrl+B or Ctrl+I for formatting, **Предпросмотр** for preview and Ctrl+S to save. Use **+** to create a note or topic.
+**Edit** opens the Markdown source, including metadata. Use Ctrl+B or Ctrl+I for formatting, **Preview** for preview and Ctrl+S to save. Use **+** to create a note or topic.
 
-While editing or previewing a draft, click **Найти** or press **Ctrl+F** to search the source, including unsaved edits. Select a word first to use it as the query. In the search field, Enter and Shift+Enter move between matches. F3 and Shift+F3 also work while the search bar is open. Esc closes the bar and returns to the editor with the current match selected.
+While editing or previewing a draft, click **Find** or press **Ctrl+F** to search the source, including unsaved edits. Select a word first to use it as the query. In the search field, Enter and Shift+Enter move between matches. F3 and Shift+F3 also work while the search bar is open. Esc closes the bar and returns to the editor with the current match selected.
 
 Claude projects must already contain a memory file. Add a link to a new note in the project's `MEMORY.md` if needed. Project-level instruction files outside the Claude home and custom `autoMemoryDirectory` locations are not scanned. See [Claude Code memory](https://code.claude.com/docs/en/memory). Agents can regenerate summaries and indexes. For Codex corrections, prefer a note under `extensions/ad_hoc/notes/`. The editor does not modify internal databases or erase chat history. See [Codex memory](https://developers.openai.com/codex/memories/).
 
 ## Deleting notes and choosing backups
 
-Open a saved document in reading mode. Click **Удалить** (Delete) next to **Изменить** (Edit), verify the computer, title and path, then click **Удалить** again. Use **Отмена** or Esc to cancel. Deletion bypasses the recycle bin.
+Open a saved document in reading mode. Click **Delete** (Delete) next to **Edit** (Edit), verify the computer, title and path, then click **Delete** again. Use **Cancel** or Esc to cancel. Deletion bypasses the recycle bin.
 
-**Backups are off by default.** Check **Сохранить резервную копию** (Keep a backup) before confirming deletion or saving an edit to keep the original file. The checkbox resets after each operation. The editor checks for external changes and stops if the document has changed or a requested backup cannot be created.
+**Backups are off by default.** Check **Save a backup** (Keep a backup) before confirming deletion or saving an edit to keep the original file. The checkbox resets after each operation. The editor checks for external changes and stops if the document has changed or a requested backup cannot be created.
 
-Requested backups are stored as plain files under `~/.mem-editor/backups/` on the machine that owns the document. They remain after restarting. Keep them private. After editing with a backup, **Вернуть в редактор** reopens the previous text of the last saved document.
+Requested backups are stored as plain files under `~/.mem-editor/backups/` on the machine that owns the document. They remain after restarting. Keep them private. After editing with a backup, **Restore to editor** reopens the previous text of the last saved document.
 
 ## Connect to a Linux host
 
-Click **Этот компьютер** and pick one of three authentication methods. First verify the host fingerprint through a trusted channel and put the verified key in `~/.ssh/known_hosts`, for example via `ssh -p 22 user@server`.
+Click **This computer** and pick one of three authentication methods. First verify the host fingerprint through a trusted channel and put the verified key in `~/.ssh/known_hosts`, for example via `ssh -p 22 user@server`.
 
 - **OpenSSH** uses the system SSH client, SSH config aliases and ssh-agent in batch mode. Each operation runs a separate process.
-- **Ключ** connects directly with the host address, username, port and a local private key file. Enter the key passphrase if required.
-- **Пароль** connects directly with a username and password. The server must support SSH password authentication.
+- **Key** connects directly with the host address, username, port and a local private key file. Enter the key passphrase if required.
+- **Password** connects directly with a username and password. The server must support SSH password authentication.
 
 Direct connections use a Rust SSH client, default to port 22, and reuse the authenticated connection. SSH config and interactive MFA prompts are not supported in these two modes. All three modes use the [Rust SFTP client](src-tauri/src/remote.rs). No scripts run on the server. Replacing an existing document requires the OpenSSH `posix-rename@openssh.com` extension. If unavailable, the editor reports an error and keeps the original file intact. The editor reads documents into desktop memory for browsing and search. Backups remain on the host.
 

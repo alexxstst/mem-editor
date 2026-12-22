@@ -33,3 +33,15 @@ export const Update: Story = {
   name: 'Обновление с GitHub',
   args: { dialog: 'help', update: true },
 }
+export const English: Story = {
+  name: 'English',
+  args: { language: 'en', theme: 'light' },
+}
+export const Close: Story = {
+  name: 'Выход или трей',
+  args: { closePrompt: true, edit: true, theme: 'dark' },
+}
+export const ManualUpdate: Story = {
+  name: 'Установка из боковой панели',
+  args: { update: true, edit: true },
+}

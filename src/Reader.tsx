@@ -1,3 +1,4 @@
+import { useLocale } from './locale'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import Markdown from 'react-markdown'
@@ -40,12 +41,13 @@ import { DraftEditor } from './DraftEditor'
 import { Brand, FileIcon } from './icons'
 
 function CodeBlock({ children }: { children?: React.ReactNode }) {
+  const { t } = useLocale()
   const block = useRef<HTMLPreElement>(null)
   const [copied, setCopied] = useState(false)
   return (
     <div className="code-block">
       <button
-        aria-label="Скопировать код"
+        aria-label={t('Скопировать код')}
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(block.current?.innerText || '')
@@ -67,6 +69,7 @@ function CodeBlock({ children }: { children?: React.ReactNode }) {
 }
 
 function Preview({ doc, query }: { doc: Doc; query: string }) {
+  const { t, language } = useLocale()
   const ref = useRef<HTMLElement>(null)
   const [index, setIndex] = useState(0)
   const [hits, setHits] = useState(0)
@@ -139,13 +142,13 @@ function Preview({ doc, query }: { doc: Doc; query: string }) {
       {hits > 0 && (
         <div className="hits">
           <span>
-            Совпадение {index + 1} из {hits}
+            {t('Совпадение')} {index + 1} {t('из')} {hits}
             {hits === 500 ? '+' : ''}
           </span>
-          <button title="Предыдущее совпадение" onClick={() => jump(-1)}>
+          <button title={t('Предыдущее совпадение')} onClick={() => jump(-1)}>
             <ChevronRight style={{ transform: 'rotate(-90deg)' }} />
           </button>
-          <button title="Следующее совпадение" onClick={() => jump(1)}>
+          <button title={t('Следующее совпадение')} onClick={() => jump(1)}>
             <ChevronRight style={{ transform: 'rotate(90deg)' }} />
           </button>
         </div>
@@ -161,12 +164,12 @@ function Preview({ doc, query }: { doc: Doc; query: string }) {
             <i />
             <span>
               <FileIcon kind={doc.kind} />
-              {kinds[doc.kind]}
+              {t(kinds[doc.kind])}
             </span>
             <i />
             <span>
               <CalendarDays />
-              {dateLabel(doc.modified, true)}
+              {dateLabel(doc.modified, language, true)}
             </span>
           </div>
           {info.description && (
@@ -181,7 +184,10 @@ function Preview({ doc, query }: { doc: Doc; query: string }) {
               className="grok-fields"
               open={!!query && fields.toLowerCase().includes(query.toLowerCase())}
             >
-              <summary>Служебные поля Grok{info.topic && <span>{info.topic}</span>}</summary>
+              <summary>
+                {t('Служебные поля Grok')}
+                {info.topic && <span>{info.topic}</span>}
+              </summary>
               <pre>{fields}</pre>
             </details>
           )}
@@ -230,6 +236,7 @@ export function Reader({
   save,
   message,
 }: Props) {
+  const { t, language } = useLocale()
   const editor = useRef<HTMLTextAreaElement>(null)
   async function format(action: Format) {
     const area = editor.current
@@ -295,9 +302,9 @@ export function Reader({
   async function copy(value: string) {
     try {
       await navigator.clipboard.writeText(value)
-      message('Скопировано в буфер обмена')
+      message(t('Скопировано в буфер обмена'))
     } catch {
-      message('Нет доступа к буферу обмена')
+      message(t('Нет доступа к буферу обмена'))
     }
   }
   return (
@@ -305,7 +312,7 @@ export function Reader({
       <header className="toolbar">
         <div className="crumbs" title={path}>
           <Brand agent={doc.agent} />
-          <b>{scopeName(doc.scope)}</b>
+          <b>{scopeName(doc.scope, language)}</b>
           <ChevronRight />
           <span>{baseName(doc.path)}</span>
         </div>
@@ -314,17 +321,17 @@ export function Reader({
             <>
               <button
                 className={'btn find-trigger' + (findRequest ? ' active' : '')}
-                title="Найти в тексте (Ctrl+F)"
+                title={t('Найти в тексте (Ctrl+F)')}
                 aria-keyshortcuts="Control+F"
                 aria-expanded={!!findRequest}
                 onClick={showFind}
               >
                 <Search />
-                Найти
+                {t('Найти')}
               </button>
               <button className="btn" onClick={cancel} disabled={busy}>
                 <X />
-                Отмена
+                {t('Отмена')}
               </button>
               <button
                 className="btn primary"
@@ -332,25 +339,25 @@ export function Reader({
                 disabled={busy || (doc.version !== '' && draft === doc.text)}
               >
                 <Save />
-                Сохранить
+                {t('Сохранить')}
               </button>
             </>
           ) : (
             <>
               <button
                 className={favorite ? 'starred' : ''}
-                title={favorite ? 'Убрать из избранного' : 'В избранное'}
+                title={favorite ? t('Убрать из избранного') : t('В избранное')}
                 onClick={toggle}
               >
                 <Star />
               </button>
-              <button title="Скопировать Markdown" onClick={() => copy(doc.text)}>
+              <button title={t('Скопировать Markdown')} onClick={() => copy(doc.text)}>
                 <Copy />
               </button>
               <span className="sep" />
               <button type="button" className="btn delete-button" onClick={remove} disabled={busy}>
                 <Trash2 />
-                Удалить
+                {t('Удалить')}
               </button>
               <button
                 className="btn primary"
@@ -361,7 +368,7 @@ export function Reader({
                 disabled={busy}
               >
                 <Pencil />
-                Изменить
+                {t('Изменить')}
               </button>
             </>
           )}
@@ -371,7 +378,7 @@ export function Reader({
         <div className="edit-options">
           <button onClick={togglePreview}>
             <ChevronsUpDown />
-            {preview ? 'К исходнику' : 'Предпросмотр'}
+            {preview ? t('К исходнику') : t('Предпросмотр')}
           </button>
           {doc.version && (
             <label className="copy-option">
@@ -381,30 +388,30 @@ export function Reader({
                 disabled={busy}
                 onChange={(e) => setSaveBackup(e.target.checked)}
               />
-              Сохранить резервную копию
+              {t('Сохранить резервную копию')}
             </label>
           )}
           {!['notes', 'topics'].includes(doc.kind) && (
             <span>
               <Info />
               {doc.kind === 'instructions'
-                ? 'Правила для всех проектов Claude'
-                : 'Агент может перезаписать этот файл'}
+                ? t('Правила для всех проектов Claude')
+                : t('Агент может перезаписать этот файл')}
             </span>
           )}
         </div>
       )}
       {editing && !preview ? (
         <>
-          <div className="format" role="toolbar" aria-label="Форматирование">
+          <div className="format" role="toolbar" aria-label={t('Форматирование')}>
             {(
               [
-                ['Заголовок', Heading2, 'heading'],
-                ['Полужирный', Bold, 'bold'],
-                ['Курсив', Italic, 'italic'],
-                ['Код', Code, 'code'],
-                ['Список', List, 'list'],
-                ['Цитата', Quote, 'quote'],
+                [t('Заголовок'), Heading2, 'heading'],
+                [t('Полужирный'), Bold, 'bold'],
+                [t('Курсив'), Italic, 'italic'],
+                [t('Код'), Code, 'code'],
+                [t('Список'), List, 'list'],
+                [t('Цитата'), Quote, 'quote'],
               ] as const
             ).map(([label, Icon, action]) => (
               <button
@@ -418,7 +425,9 @@ export function Reader({
                 <Icon />
               </button>
             ))}
-            <small>{draft.split('\n').length} стр.</small>
+            <small>
+              {draft.split('\n').length} {t('стр.')}
+            </small>
           </div>
           <DraftEditor
             api={api}
@@ -444,7 +453,7 @@ export function Reader({
         <div className="backup">
           <button title={backup.path} onClick={() => copy(backup.path)}>
             <Copy />
-            Путь к копии
+            {t('Путь к копии')}
           </button>
           <button
             onClick={() => {
@@ -454,12 +463,12 @@ export function Reader({
             disabled={busy}
           >
             <History />
-            Вернуть в редактор
+            {t('Вернуть в редактор')}
           </button>
         </div>
       )}
       <footer>
-        <button title={'Скопировать путь · ' + path} onClick={() => copy(path)}>
+        <button title={t('Скопировать путь · ') + path} onClick={() => copy(path)}>
           <FileText />
           <span>{path}</span>
           <ClipboardCopy />

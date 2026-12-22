@@ -38,7 +38,16 @@ struct Release {
 }
 
 #[derive(Default)]
-pub struct Updates(Mutex<Option<Release>>);
+pub struct Updates(Mutex<Option<Release>>, std::sync::atomic::AtomicBool);
+
+#[tauri::command]
+pub fn restart_updated(app: tauri::AppHandle, state: tauri::State<'_, Updates>) -> Result<()> {
+    if !state.1.load(std::sync::atomic::Ordering::Acquire) {
+        return Err("Обновление ещё не установлено.".into());
+    }
+    app.request_restart();
+    Ok(())
+}
 
 fn verified(bytes: &[u8], key: &[u8], current: &Version, os: &str) -> Result<Option<Release>> {
     let envelope: Envelope = serde_json::from_slice(bytes).map_err(|_| BAD_SIGNATURE)?;
@@ -129,6 +138,9 @@ pub async fn check_update(state: tauri::State<'_, Updates>) -> Result<Option<Str
         return Err("Для проверки нужна готовая сборка.".into());
     }
     let mut slot = state.0.lock().await;
+    if state.1.load(std::sync::atomic::Ordering::Acquire) {
+        return Err("Перезапустите редактор, чтобы продолжить.".into());
+    }
     *slot = latest(env!("CARGO_PKG_VERSION")).await?;
     Ok(slot.as_ref().map(|r| r.version.clone()))
 }
@@ -157,7 +169,9 @@ pub async fn apply_update(state: tauri::State<'_, Updates>, version: String) -> 
         install(&exe, &archive, &version)
     })
     .await
-    .map_err(|_| "Не удалось завершить установку.")?
+    .map_err(|_| "Не удалось завершить установку.")??;
+    state.1.store(true, std::sync::atomic::Ordering::Release);
+    Ok(())
 }
 
 // Never extract an archive into the application directory. Read only the expected binary.

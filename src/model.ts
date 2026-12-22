@@ -54,7 +54,7 @@ export interface StorageApi {
   preview(store: Store, path: string, text: string): Promise<Info>
   format(edit: Edit, format: Format): Promise<Edit>
   recent(forget?: ServerProfile): Promise<ServerProfile[]>
-  pickKey(): Promise<string | null>
+  pickKey(english: boolean): Promise<string | null>
   dependencies(install: boolean): Promise<Dependency[]>
   remove(machine: Machine, target: Omit<Change, 'text'> & { backup: boolean }): Promise<string | null>
   save(
@@ -74,7 +74,7 @@ export const kinds = {
   observations: 'Наблюдения',
   archive: 'Архив',
   other: 'Прочее',
-}
+} as const
 export type Kind = keyof typeof kinds
 export const agents: Agent[] = ['Codex', 'Grok', 'Claude']
 export const baseName = (path: string) => path.split('/').pop()!
@@ -83,29 +83,36 @@ export function displayPath(d: Doc, root?: string) {
   if (!root) return (d.agent === 'Codex' ? '$CODEX_HOME/' : '~/.grok/') + d.id
   return root.includes('\\') ? root + '\\' + d.path.replaceAll('/', '\\') : root + '/' + d.path
 }
-export const scopeName = (s: string) =>
+export const scopeName = (s: string, language = 'ru') =>
   s === 'claude'
-    ? 'Claude · Глобальная'
+    ? language === 'en'
+      ? 'Claude · Global'
+      : 'Claude · Глобальная'
     : s.startsWith('claude/')
       ? 'Claude · ' + s.slice(7)
       : (
-          { memories: 'Codex v1', memories_v2: 'Codex v2', global: 'Grok · Глобальная' } as Record<
-            string,
-            string
-          >
+          {
+            memories: 'Codex v1',
+            memories_v2: 'Codex v2',
+            global: language === 'en' ? 'Grok · Global' : 'Grok · Глобальная',
+          } as Record<string, string>
         )[s] || 'Grok · ' + s.replace(/^grok\//, '')
 
-export function dateLabel(ms: number, full = false) {
+export function dateLabel(ms: number, language: string, full = false) {
   const date = new Date(ms)
-  const time = date.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })
+  const time = date.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })
   const now = new Date()
   const today = now.toDateString() === date.toDateString()
   now.setDate(now.getDate() - 1)
   const day = today
-    ? 'Сегодня'
+    ? language === 'en'
+      ? 'Today'
+      : 'Сегодня'
     : now.toDateString() === date.toDateString()
-      ? 'Вчера'
-      : date.toLocaleDateString('ru', {
+      ? language === 'en'
+        ? 'Yesterday'
+        : 'Вчера'
+      : date.toLocaleDateString(language, {
           day: 'numeric',
           month: full ? 'long' : 'short',
           year: full ? 'numeric' : undefined,

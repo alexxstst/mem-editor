@@ -13,7 +13,7 @@ createRoot(document.getElementById('root')!).render(
       find: (text, query, index) => invoke('find_in_draft', { text, query, index }),
       format: (edit, format) => invoke('format_text', { ...edit, format }),
       recent: (forget) => invoke('recent_servers', { forget }),
-      pickKey: () => invoke('choose_identity'),
+      pickKey: (english) => invoke('choose_identity', { english }),
       dependencies: (install) => invoke('dependencies', { install }),
       remove: (machine, target) => invoke('delete_doc', { machine, target }),
       save: (machine, change) => invoke('save_doc', { machine, change }),

@@ -1,3 +1,4 @@
+import { useLocale } from './locale'
 import { useEffect, useState, type ReactNode } from 'react'
 import {
   AlertCircle,
@@ -17,12 +18,6 @@ import {
 } from 'lucide-react'
 import type { Auth, Dependency, Machine, ServerProfile, StorageApi } from './model'
 
-const methods = [
-  ['auto', 'OpenSSH', Terminal],
-  ['key', 'Ключ', KeyRound],
-  ['password', 'Пароль', LockKeyhole],
-] as const
-
 type Props = {
   api: StorageApi
   machine: Machine
@@ -34,6 +29,13 @@ type Props = {
 }
 
 export function ConnectionsDialog({ api, machine, demo, busy, close, warning, load }: Props) {
+  const { t, language, localError } = useLocale()
+  const methods = [
+    ['auto', 'OpenSSH', Terminal],
+    ['key', t('Ключ'), KeyRound],
+    ['password', t('Пароль'), LockKeyhole],
+  ] as const
+
   const [recent, setRecent] = useState<ServerProfile[]>([])
   const [host, setHost] = useState('')
   const [port, setPort] = useState('')
@@ -59,7 +61,7 @@ export function ConnectionsDialog({ api, machine, demo, busy, close, warning, lo
   }
   async function pick() {
     try {
-      const file = await api.pickKey()
+      const file = await api.pickKey(language === 'en')
       if (file) {
         setSecret('')
         setIdentity(file)
@@ -83,11 +85,12 @@ export function ConnectionsDialog({ api, machine, demo, busy, close, warning, lo
     <>
       <button className="local-choice" disabled={busy} onClick={() => (machine ? load(null) : close())}>
         <Laptop />
-        Этот компьютер{!machine && <Check />}
+        {t('Этот компьютер')}
+        {!machine && <Check />}
       </button>
       {!!recent.length && (
         <div className="recent">
-          <h4>Недавние серверы</h4>
+          <h4>{t('Недавние серверы')}</h4>
           <div>
             {recent.map((p) => (
               <div key={p.host + ':' + p.port}>
@@ -100,7 +103,7 @@ export function ConnectionsDialog({ api, machine, demo, busy, close, warning, lo
                   <small>{methods.find(([id]) => id === (p.auth || 'auto'))?.[1]}</small>
                   <ChevronRight />
                 </button>
-                <button title={'Забыть ' + p.host} disabled={busy} onClick={() => forget(p)}>
+                <button title={t('Забыть ') + p.host} disabled={busy} onClick={() => forget(p)}>
                   <X />
                 </button>
               </div>
@@ -125,7 +128,7 @@ export function ConnectionsDialog({ api, machine, demo, busy, close, warning, lo
         }}
       >
         <fieldset disabled={busy}>
-          <h3>Linux по SSH</h3>
+          <h3>{t('Linux по SSH')}</h3>
           <div className="auth-methods">
             {methods.map(([id, label, Icon]) => (
               <button
@@ -144,7 +147,7 @@ export function ConnectionsDialog({ api, machine, demo, busy, close, warning, lo
           </div>
           <div className="fields">
             <label>
-              {auth === 'auto' ? 'Адрес или алиас SSH' : 'Адрес сервера'}
+              {auth === 'auto' ? t('Адрес или алиас SSH') : t('Адрес сервера')}
               <input
                 required
                 value={host}
@@ -157,7 +160,7 @@ export function ConnectionsDialog({ api, machine, demo, busy, close, warning, lo
               />
             </label>
             <label>
-              Порт
+              {t('Порт')}
               <input
                 type="number"
                 min="1"
@@ -167,13 +170,13 @@ export function ConnectionsDialog({ api, machine, demo, busy, close, warning, lo
                   setSecret('')
                   setPort(e.target.value)
                 }}
-                placeholder={auth === 'auto' ? 'Авто' : '22'}
+                placeholder={auth === 'auto' ? t('Авто') : '22'}
               />
             </label>
           </div>
           {!host.includes('@') && (
             <label>
-              Логин
+              {t('Логин')}
               <input
                 autoComplete="off"
                 value={login}
@@ -182,25 +185,25 @@ export function ConnectionsDialog({ api, machine, demo, busy, close, warning, lo
                   setLogin(e.target.value)
                 }}
                 required={auth !== 'auto'}
-                placeholder={auth === 'auto' ? 'Из конфигурации SSH' : 'Имя пользователя'}
+                placeholder={auth === 'auto' ? t('Из конфигурации SSH') : t('Имя пользователя')}
                 spellCheck={false}
               />
             </label>
           )}
           {auth === 'key' && (
             <label>
-              Закрытый ключ
+              {t('Закрытый ключ')}
               <div className="key-picker">
                 <input
                   value={identity}
                   required
-                  placeholder="Полный путь к ключу"
+                  placeholder={t('Полный путь к ключу')}
                   onChange={(e) => {
                     setIdentity(e.target.value)
                     setSecret('')
                   }}
                 />
-                <button type="button" title="Выбрать файл" onClick={pick}>
+                <button type="button" title={t('Выбрать файл')} onClick={pick}>
                   <FolderOpen />
                 </button>
               </div>
@@ -208,7 +211,7 @@ export function ConnectionsDialog({ api, machine, demo, busy, close, warning, lo
           )}
           {auth !== 'auto' && (
             <label>
-              {auth === 'key' ? 'Пароль ключа' : 'Пароль сервера'}
+              {auth === 'key' ? t('Пароль ключа') : t('Пароль сервера')}
               <input
                 key={auth}
                 type="password"
@@ -216,28 +219,30 @@ export function ConnectionsDialog({ api, machine, demo, busy, close, warning, lo
                 value={secret}
                 onChange={(e) => setSecret(e.target.value)}
                 required={auth === 'password'}
-                placeholder={auth === 'key' ? 'Если ключ зашифрован' : 'Введите пароль'}
+                placeholder={auth === 'key' ? t('Если ключ зашифрован') : t('Введите пароль')}
               />
             </label>
           )}
           <p>
             {demo
-              ? 'Демонстрация на тестовых записях. Не вводите реальные пароли.'
+              ? t('Демонстрация на тестовых записях. Не вводите реальные пароли.')
               : auth === 'auto'
-                ? 'Используется OpenSSH с настройками и ключами текущего пользователя.'
-                : 'Используйте адрес сервера и логин. Пароли в истории не сохраняются.'}
+                ? t('Используется OpenSSH с настройками и ключами текущего пользователя.')
+                : t('Используйте адрес сервера и логин. Пароли в истории не сохраняются.')}
           </p>
           {!demo && (
-            <p>Для подключения нужен проверенный ключ сервера в known_hosts и подсистема SFTP на Linux.</p>
+            <p>
+              {t('Для подключения нужен проверенный ключ сервера в known_hosts и подсистема SFTP на Linux.')}
+            </p>
           )}
-          {error && <div role="alert">{error}</div>}
+          {error && <div role="alert">{localError(error)}</div>}
           {warning}
           <div className="actions">
             <button type="button" className="btn" onClick={close}>
-              Отмена
+              {t('Отмена')}
             </button>
             <button className="btn primary" disabled={!enabled || busy}>
-              {busy ? 'Подключаемся…' : 'Подключиться'}
+              {busy ? t('Подключаемся…') : t('Подключиться')}
             </button>
           </div>
         </fieldset>
@@ -247,6 +252,7 @@ export function ConnectionsDialog({ api, machine, demo, busy, close, warning, lo
 }
 
 export function DependenciesDialog({ api, demo }: { api: StorageApi; demo: boolean }) {
+  const { t, localError } = useLocale()
   const [data, setData] = useState<Dependency[]>([])
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
@@ -271,7 +277,7 @@ export function DependenciesDialog({ api, demo }: { api: StorageApi; demo: boole
     <>
       <h3>
         <Laptop />
-        Этот компьютер
+        {t('Этот компьютер')}
       </h3>
       <div className="dependencies">
         {data.map((item) => (
@@ -279,40 +285,47 @@ export function DependenciesDialog({ api, demo }: { api: StorageApi; demo: boole
             {item.installed ? <CheckCircle2 className="ok" /> : <CircleDashed />}
             <span>
               {item.name}
-              {item.optional && <small>Только для режима OpenSSH</small>}
+              {item.optional && <small>{t('Только для режима OpenSSH')}</small>}
             </span>
-            <small>{item.installed ? 'Есть' : 'Нет'}</small>
+            <small>{item.installed ? t('Есть') : t('Нет')}</small>
           </div>
         ))}
       </div>
-      {busy && <p>Выполняется проверка или установка…</p>}
+      {busy && <p>{t('Выполняется проверка или установка…')}</p>}
       {error && (
         <div role="alert">
           <AlertCircle />
-          {error}
+          {localError(error)}
         </div>
       )}
-      {!!missing.length && <p>Для установки выбраны {missing.map((d) => d.package).join(', ')}.</p>}
+      {!!missing.length && (
+        <p>
+          {t('Для установки выбраны')} {missing.map((d) => d.package).join(', ')}.
+        </p>
+      )}
       {confirm && (
         <p>
-          Системный установщик загрузит указанные пакеты. Может потребоваться подтверждение прав
-          администратора.
+          {t(
+            'Системный установщик загрузит указанные пакеты. Может потребоваться подтверждение прав администратора.',
+          )}
         </p>
       )}
       <p>
         {demo
-          ? 'Демонстрация. Системные пакеты не меняются.'
-          : 'Для удалённого Linux запустите на сервере скрипт dependencies.sh с параметрами --server --check или --server --install.'}
+          ? t('Демонстрация. Системные пакеты не меняются.')
+          : t(
+              'Для удалённого Linux запустите на сервере скрипт dependencies.sh с параметрами --server --check или --server --install.',
+            )}
       </p>
       <div className="actions">
         {confirm ? (
           <button className="btn" onClick={() => setConfirm(false)}>
-            Отмена
+            {t('Отмена')}
           </button>
         ) : (
           <button disabled={busy} className="btn" onClick={() => run()}>
             <RefreshCw />
-            Проверить
+            {t('Проверить')}
           </button>
         )}
         {!!missing.length && (
@@ -322,7 +335,7 @@ export function DependenciesDialog({ api, demo }: { api: StorageApi; demo: boole
             onClick={() => (confirm ? run(true) : setConfirm(true))}
           >
             <Download />
-            {confirm ? 'Подтвердить установку' : 'Установить'}
+            {confirm ? t('Подтвердить установку') : t('Установить')}
           </button>
         )}
       </div>

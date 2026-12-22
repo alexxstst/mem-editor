@@ -9,7 +9,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  CircleHelp,
+  Settings,
   FilePlus2,
   Inbox,
   Laptop,
@@ -44,6 +44,8 @@ import {
 } from './model'
 import { ConnectionsDialog, DependenciesDialog } from './Settings'
 import { Brand, FileIcon, Logo } from './icons'
+import { version } from '../package.json'
+import { Locale, useLocale, type Language } from './locale'
 import { UpdateSettings, useUpdates } from './Updates'
 import { Reader } from './Reader'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -54,6 +56,8 @@ type Filter = 'all' | 'stars' | Agent | Kind
 type DialogName = 'dependencies' | 'ssh' | 'new' | 'help' | 'discard' | 'warnings' | 'delete' | null
 export type Start = {
   update?: boolean
+  closePrompt?: boolean
+  language?: 'ru' | 'en'
   empty?: boolean
   theme?: Theme
   query?: string
@@ -66,10 +70,12 @@ export type Start = {
 const empty: Page = { hits: [], total: 0, counts: {}, scopes: [], destinations: [] }
 
 function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+  const { t } = useLocale()
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
+    dialog.querySelector<HTMLButtonElement>('[data-default-action]')?.focus()
     return () => dialog.close()
   }, [])
   return (
@@ -83,7 +89,7 @@ function Modal({ title, close, children }: { title: string; close: () => void; c
     >
       <div className="dialog-title">
         <h2>{title}</h2>
-        <button aria-label="Закрыть" onClick={close}>
+        <button aria-label={t('Закрыть')} onClick={close}>
           <X />
         </button>
       </div>
@@ -105,6 +111,31 @@ function Highlight({ text, q }: { text: string; q: string }) {
 }
 
 export function App({ api, start }: { api: StorageApi; start?: Start }) {
+  const [language, setLanguage] = useState<Language>(() =>
+    start ? (start.language ?? 'ru') : localStorage.getItem('language') === 'en' ? 'en' : 'ru',
+  )
+  useEffect(() => {
+    if (start) return
+    document.documentElement.lang = language
+    localStorage.setItem('language', language)
+  }, [language, start])
+  return (
+    <Locale.Provider value={language}>
+      <Workspace api={api} start={start} setLanguage={setLanguage} />
+    </Locale.Provider>
+  )
+}
+
+function Workspace({
+  api,
+  start,
+  setLanguage,
+}: {
+  api: StorageApi
+  start?: Start
+  setLanguage: (language: Language) => void
+}) {
+  const { t, language, localError } = useLocale()
   const updates = useUpdates(!!start, start?.update)
   const [library, setLibrary] = useState<Library>({ warnings: [] })
   const [page, setPage] = useState<Page>(empty)
@@ -124,9 +155,8 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
   const [selection, setSelection] = useState('')
   const [fresh, setFresh] = useState<Doc | null>(null)
   const [draft, setDraft] = useState<string | null>(null)
-  const [trayOnClose, setTrayOnClose] = useState(
-    () => !start && localStorage.getItem('trayOnClose') === 'true',
-  )
+  const [closePrompt, setClosePrompt] = useState(!!start?.closePrompt)
+  const [manualCheck, setManualCheck] = useState(false)
   const [trayOnMinimize, setTrayOnMinimize] = useState(
     () => !!start || localStorage.getItem('trayOnMinimize') !== 'false',
   )
@@ -189,11 +219,11 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
   }, [api, busy, library, filter, scope, q, alpha, starred, machineId, activeAgent, selection, limit])
   const heading =
     filter === 'all'
-      ? 'Все записи'
+      ? t('Все записи')
       : filter === 'stars'
-        ? 'Избранное'
+        ? t('Избранное')
         : filter in kinds
-          ? kinds[filter as Kind]
+          ? t(kinds[filter as Kind])
           : filter
   function guard(action: () => void) {
     if (busy) return
@@ -277,10 +307,10 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
       setBackup(backup ? { id, version, path: backup, previous: active.text } : null)
       notify(
         backup
-          ? 'Сохранено. Предыдущая версия доступна внизу записи.'
+          ? t('Сохранено. Предыдущая версия доступна внизу записи.')
           : fresh
-            ? 'Заметка создана'
-            : 'Сохранено без резервной копии',
+            ? t('Заметка создана')
+            : t('Сохранено без резервной копии'),
       )
     } catch (e) {
       setError(String(e))
@@ -306,7 +336,9 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
       setLibrary({ ...library })
       if (backup?.id === active.id) setBackup(null)
       if (favorites.includes(active.id)) toggleStar(active)
-      notify(copy ? 'Заметка удалена. Копия сохранена в ' + copy : 'Заметка удалена без резервной копии')
+      notify(
+        copy ? t('Заметка удалена. Копия сохранена в ') + copy : t('Заметка удалена без резервной копии'),
+      )
     } catch (e) {
       setError(String(e))
     } finally {
@@ -339,9 +371,22 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
     setTrayOnMinimize(value)
     if (!start) localStorage.setItem('trayOnMinimize', String(value))
   }
-  function setCloseMode(value: boolean) {
-    setTrayOnClose(value)
-    if (!start) localStorage.setItem('trayOnClose', String(value))
+  useEffect(() => {
+    if (!start)
+      void invoke('set_tray_language', { english: language === 'en' }).catch((e) => notify(String(e)))
+  }, [language, start])
+  useEffect(() => {
+    if (!manualCheck || updates.working) return
+    setManualCheck(false)
+    if (updates.status.error) setError(updates.status.error)
+    else if (updates.installed) notify(t('Обновление установлено. Можно перезапустить редактор.'))
+    else if (updates.status.phase === 'current') notify(t('Установлена последняя версия.'))
+  }, [manualCheck, updates.working, updates.installed, updates.status])
+  function updateNow() {
+    if (updates.installed) return beforeClose.current(true, true)
+    if (updates.development) return notify(t('Обновление доступно в готовой сборке.'))
+    setManualCheck(true)
+    void updates.check(true, true)
   }
   async function minimizeToTray() {
     if (start) {
@@ -351,24 +396,40 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
     try {
       await invoke('hide_to_tray')
     } catch (e) {
-      // Не оставляем пользователя без возможности закрыть приложение на рабочем столе без трея.
-      if (trayOnClose) setCloseMode(false)
+      if (dialog) setError(String(e))
       notify(String(e))
     }
   }
-  const beforeClose = useRef((_forceExit: boolean) => {})
-  beforeClose.current = (forceExit) => {
+  const beforeClose = useRef((_forceExit: boolean, _restart?: boolean) => {})
+  beforeClose.current = (forceExit, restart = false) => {
     if (updates.installing) return
-    if (!forceExit && trayOnClose) {
-      void minimizeToTray()
+    if (!forceExit) {
+      setClosePrompt(true)
       return
     }
+    setClosePrompt(false)
     if (start) setDemoHidden(false)
     if (busy) {
-      notify('Дождитесь завершения операции')
+      notify(t('Дождитесь завершения операции'))
       return
     }
     const quit = async () => {
+      if (restart && updates.installed) {
+        if (start) {
+          setDialog(null)
+          notify(t('Демонстрация перезапуска. Storybook остаётся открытым.'))
+        } else {
+          setBusy(true)
+          try {
+            await invoke('restart_updated')
+          } catch (e) {
+            setBusy(false)
+            setDialog(null)
+            setError(String(e))
+          }
+        }
+        return
+      }
       if (updates.ready) {
         setDialog(null)
         setBusy(true)
@@ -379,13 +440,13 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
           return
         }
         if (start) {
-          notify('Демонстрация обновления. Storybook остаётся открытым.')
+          notify(t('Демонстрация обновления. Storybook остаётся открытым.'))
           return
         }
       }
       if (start) {
         setDialog(null)
-        notify('Демонстрация выхода. Storybook остаётся открытым.')
+        notify(t('Демонстрация выхода. Storybook остаётся открытым.'))
         return
       }
       void getCurrentWindow()
@@ -422,7 +483,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
   }, [toast])
   useEffect(() => {
     function handle(e: KeyboardEvent) {
-      if (dialog || demoHidden) return
+      if (dialog || demoHidden || closePrompt || updates.installing) return
       if (e.ctrlKey && e.shiftKey && e.code === 'KeyM') {
         e.preventDefault()
         void minimizeToTray()
@@ -464,10 +525,17 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
       setError('')
     }
   }
+  const updateLabel = updates.installed
+    ? t('Перезапустить')
+    : updates.ready
+      ? t('Установить обновление')
+      : updates.working
+        ? t('Проверяем обновления…')
+        : t('Проверить обновления')
   const warning = error && (
     <div role="alert">
       <AlertCircle />
-      {error}
+      {localError(error)}
       <button type="button" onClick={() => setError('')}>
         <X />
       </button>
@@ -475,32 +543,45 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
   )
 
   return (
-    <div className="app" data-theme={theme === 'system' ? (darkSystem ? 'dark' : 'light') : theme}>
+    <div
+      className="app"
+      lang={language}
+      data-theme={theme === 'system' ? (darkSystem ? 'dark' : 'light') : theme}
+    >
       <aside>
         <div className="brand">
           <Logo />
-          Mem Editor
+          <div className="brand-title">
+            Mem Editor<small>v{version}</small>
+          </div>
           <button
             type="button"
-            className="hide-tray"
-            aria-label="Свернуть в трей"
-            aria-keyshortcuts="Control+Shift+M"
-            title="Свернуть в трей (Ctrl+Shift+M)"
-            onClick={() => void minimizeToTray()}
+            className={'check-update' + (updates.ready || updates.installed ? ' available' : '')}
+            aria-label={updateLabel}
+            title={updateLabel}
+            aria-busy={updates.working}
+            disabled={updates.working || busy}
+            onClick={updateNow}
           >
-            <ArrowDownToLine />
+            {updates.working ? (
+              <LoaderCircle className="spin" />
+            ) : updates.installed ? (
+              <RefreshCw />
+            ) : (
+              <ArrowDownToLine />
+            )}
           </button>
         </div>
         <button className="machine" onClick={() => guard(() => setDialog('ssh'))}>
           <span className="status">{machine ? <Server /> : <Laptop />}</span>
-          <span>{machine ? machine.host : 'Этот компьютер'}</span>
+          <span>{machine ? machine.host : t('Этот компьютер')}</span>
           <ChevronDown />
         </button>
         <nav>
-          <div className="label">Библиотека</div>
-          {nav('all', 'Все записи', <Layers />)}
-          {nav('stars', 'Избранное', <Star />)}
-          <div className="label sources">Источники</div>
+          <div className="label">{t('Библиотека')}</div>
+          {nav('all', t('Все записи'), <Layers />)}
+          {nav('stars', t('Избранное'), <Star />)}
+          <div className="label sources">{t('Источники')}</div>
           {agents.map((agent) => {
             const closed = collapsed.includes(agent)
             const count = counts[agent] ?? 0
@@ -511,7 +592,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
                     onClick={() =>
                       setCollapsed(closed ? collapsed.filter((a) => a !== agent) : [...collapsed, agent])
                     }
-                    aria-label={(closed ? 'Развернуть ' : 'Свернуть ') + agent}
+                    aria-label={(closed ? t('Развернуть ') : t('Свернуть ')) + agent}
                   >
                     {closed ? <ChevronRight /> : <ChevronDown />}
                   </button>
@@ -539,34 +620,43 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
                           }}
                         >
                           <FileIcon kind={f} />
-                          <span>{kinds[f]}</span>
+                          <span>{t(kinds[f])}</span>
                           <small>{counts[agent + '/' + f]}</small>
                         </button>
                       ))}
-                    {!count && <small className="unavailable">{busy ? 'Чтение…' : 'Нет записей'}</small>}
+                    {!count && (
+                      <small className="unavailable">{busy ? t('Чтение…') : t('Нет записей')}</small>
+                    )}
                   </div>
                 )}
               </div>
             )
           })}
         </nav>
+        {updates.installed && (
+          <button className="update-ready" onClick={updateNow}>
+            <RefreshCw />
+            {t('Перезапустить · v')}
+            {updates.status.version}
+          </button>
+        )}
         {updates.ready && (
           <button className="update-ready" onClick={() => setDialog('help')}>
-            <ArrowDownToLine /> Версия {updates.status.version} готова
+            <ArrowDownToLine /> {t('Версия')} {updates.status.version} {t('готова')}
           </button>
         )}
         <div className="sidebar-bottom">
           <div className="theme">
             {(
               [
-                ['light', Sun, 'Светлая'],
-                ['dark', Moon, 'Тёмная'],
-                ['system', Monitor, 'Системная'],
+                ['light', Sun, t('Светлая')],
+                ['dark', Moon, t('Тёмная')],
+                ['system', Monitor, t('Системная')],
               ] as const
             ).map(([v, Icon, label]) => (
               <button
                 key={v}
-                title={label + ' тема'}
+                title={label + t(' тема')}
                 aria-pressed={theme === v}
                 onClick={() => {
                   setTheme(v)
@@ -577,11 +667,15 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
               </button>
             ))}
           </div>
-          <button title="Зависимости" disabled={busy} onClick={() => setDialog('dependencies')}>
+          <button title={t('Зависимости')} disabled={busy} onClick={() => setDialog('dependencies')}>
             <PackageCheck />
           </button>
-          <button title="Настройки и справка" onClick={() => setDialog('help')}>
-            <CircleHelp />
+          <button
+            title={t('Настройки и справка')}
+            aria-label={t('Настройки')}
+            onClick={() => setDialog('help')}
+          >
+            <Settings />
           </button>
         </div>
       </aside>
@@ -590,7 +684,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
         {library.warnings.length > 0 && (
           <button className="warn" onClick={() => setDialog('warnings')}>
             <AlertCircle />
-            Есть пропущенные файлы · Подробнее
+            {t('Есть пропущенные файлы · Подробнее')}
           </button>
         )}
         <div className="columns">
@@ -598,11 +692,11 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
             <div className="catalog-title">
               <h2>{heading}</h2>
               <small>{total}</small>
-              <button title="Обновить" disabled={busy} onClick={() => guard(() => void load(machine))}>
+              <button title={t('Обновить')} disabled={busy} onClick={() => guard(() => void load(machine))}>
                 <RefreshCw className={busy ? 'spin' : ''} />
               </button>
               <button
-                title="Новая заметка"
+                title={t('Новая заметка')}
                 disabled={!destinations.length || busy}
                 onClick={() =>
                   guard(() => {
@@ -619,7 +713,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
               <input
                 ref={search}
                 maxLength={200}
-                placeholder="Поиск по памяти"
+                placeholder={t('Поиск по памяти')}
                 value={query}
                 readOnly={draft !== null || busy}
                 onChange={(e) => {
@@ -634,7 +728,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
                 }}
               />
               {query ? (
-                <button title="Очистить поиск" onClick={() => guard(() => setQuery(''))}>
+                <button title={t('Очистить поиск')} onClick={() => guard(() => setQuery(''))}>
                   <X />
                 </button>
               ) : (
@@ -644,13 +738,13 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
             <div className="sorting">
               <button onClick={() => guard(() => setAlpha(!alpha))}>
                 {alpha ? <ArrowUpAZ /> : <ArrowDownWideNarrow />}
-                {alpha ? 'По названию' : 'По дате'}
+                {alpha ? t('По названию') : t('По дате')}
               </button>
               <label className={scope ? 'filtered' : ''}>
                 <SlidersHorizontal />
-                <span>{scope ? scopeName(scope) : 'Фильтр'}</span>
+                <span>{scope ? scopeName(scope, language) : t('Фильтр')}</span>
                 <select
-                  aria-label="Хранилище"
+                  aria-label={t('Хранилище')}
                   value={scope}
                   onChange={(e) => {
                     const s = e.target.value
@@ -660,10 +754,10 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
                     })
                   }}
                 >
-                  <option value="">Все хранилища</option>
+                  <option value="">{t('Все хранилища')}</option>
                   {scopes.map((s) => (
                     <option key={s} value={s}>
-                      {scopeName(s)}
+                      {scopeName(s, language)}
                     </option>
                   ))}
                 </select>
@@ -680,7 +774,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
             >
               {hits.map((doc) => {
                 const { id, title, excerpt } = doc
-                const date = dateLabel(doc.modified)
+                const date = dateLabel(doc.modified, language)
                 return (
                   <button
                     className={'entry ' + (!fresh && active?.id === id ? 'current' : '')}
@@ -703,7 +797,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
                     </span>
                     <span className="entry-meta">
                       <Brand agent={doc.agent} />
-                      <span title={scopeName(doc.scope)}>{scopeName(doc.scope)}</span>
+                      <span title={scopeName(doc.scope, language)}>{scopeName(doc.scope, language)}</span>
                       <i />
                       {date}
                     </span>
@@ -712,13 +806,17 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
               })}
               {total > limit && (
                 <button className="more" onClick={() => setLimit(limit + 80)}>
-                  Показать ещё
+                  {t('Показать ещё')}
                 </button>
               )}
               {!total && (
                 <div className="none">
                   {busy || searching ? <LoaderCircle className="spin" /> : <Inbox />}
-                  {busy || searching ? 'Читаем память…' : counts.all ? 'Нет совпадений' : 'Нет записей'}
+                  {busy || searching
+                    ? t('Читаем память…')
+                    : counts.all
+                      ? t('Нет совпадений')
+                      : t('Нет записей')}
                   {!!counts.all && (
                     <button
                       onClick={() =>
@@ -729,7 +827,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
                         })
                       }
                     >
-                      Сбросить фильтры
+                      {t('Сбросить фильтры')}
                     </button>
                   )}
                 </div>
@@ -744,7 +842,7 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
               root={library.roots?.[active.store]}
               backup={backup?.id === active.id && backup.version === active.version ? backup : null}
               query={q}
-              shortcuts={!dialog && !demoHidden}
+              shortcuts={!dialog && !demoHidden && !closePrompt && !updates.installing}
               favorite={favorites.includes(active.id)}
               toggle={() => toggleStar(active)}
               busy={busy || searching}
@@ -767,17 +865,17 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
               <Layers />
               <h2>
                 {busy || searching
-                  ? 'Загружаем записи'
+                  ? t('Загружаем записи')
                   : counts.all
-                    ? 'Записи не найдены'
-                    : 'Память не найдена'}
+                    ? t('Записи не найдены')
+                    : t('Память не найдена')}
               </h2>
               <p>
                 {busy || searching
-                  ? 'Подождите немного'
+                  ? t('Подождите немного')
                   : counts.all
-                    ? 'Попробуйте другой запрос или выберите другое хранилище.'
-                    : 'Проверьте папки памяти или выберите компьютер с помощью SSH.'}
+                    ? t('Попробуйте другой запрос или выберите другое хранилище.')
+                    : t('Проверьте папки памяти или выберите компьютер с помощью SSH.')}
               </p>
             </section>
           )}
@@ -786,14 +884,14 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
       {demoHidden && (
         <div className="demo-tray">
           <Logo />
-          <h2>Окно свёрнуто в трей</h2>
-          <p>В Storybook системный трей показан условно.</p>
+          <h2>{t('Окно свёрнуто в трей')}</h2>
+          <p>{t('В Storybook системный трей показан условно.')}</p>
           <div>
             <button className="btn primary" onClick={() => setDemoHidden(false)}>
-              Показать Mem Editor
+              {t('Показать Mem Editor')}
             </button>
             <button className="btn" onClick={() => beforeClose.current(true)}>
-              Выйти
+              {t('Выйти')}
             </button>
           </div>
         </div>
@@ -801,14 +899,14 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
       {toast && (
         <div className="toast" role="status">
           <Check />
-          {toast}
+          {localError(toast)}
           <button onClick={() => setToast('')}>
             <X />
           </button>
         </div>
       )}
       {dialog === 'ssh' && (
-        <Modal title="Выбор компьютера" close={close}>
+        <Modal title={t('Выбор компьютера')} close={close}>
           <ConnectionsDialog
             api={api}
             machine={machine}
@@ -821,25 +919,25 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
         </Modal>
       )}
       {dialog === 'dependencies' && (
-        <Modal title="Зависимости" close={close}>
+        <Modal title={t('Зависимости')} close={close}>
           <DependenciesDialog api={api} demo={!!start} />
         </Modal>
       )}
       {dialog === 'delete' && active && (
-        <Modal title="Удалить заметку?" close={close}>
+        <Modal title={t('Удалить заметку?')} close={close}>
           <div className="delete-target">
             <strong>{active.info.title}</strong>
             <span>
               {active.agent} ·{' '}
-              {machine ? machine.host + (machine.port ? ':' + machine.port : '') : 'Этот компьютер'}
+              {machine ? machine.host + (machine.port ? ':' + machine.port : '') : t('Этот компьютер')}
             </span>
             <code>{displayPath(active, library.roots?.[active.store])}</code>
           </div>
           {active.kind === 'instructions' && (
-            <p className="warn">Это общие инструкции Claude для всех проектов.</p>
+            <p className="warn">{t('Это общие инструкции Claude для всех проектов.')}</p>
           )}
           {active.kind === 'registry' && (
-            <p className="warn">Это файл реестра. Отдельные заметки останутся на диске.</p>
+            <p className="warn">{t('Это файл реестра. Отдельные заметки останутся на диске.')}</p>
           )}
           <label className="copy-option">
             <input
@@ -848,29 +946,29 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
               disabled={busy}
               onChange={(e) => setDeleteBackup(e.target.checked)}
             />
-            Сохранить резервную копию
+            {t('Сохранить резервную копию')}
           </label>
           <p>
             {deleteBackup
-              ? 'Копия останется в ~/.mem-editor/backups/ на ' +
-                (machine ? 'сервере.' : 'этом компьютере.') +
-                ' Если копию создать не удастся, файл останется на месте.'
-              : 'Файл будет удалён с диска без корзины и резервной копии. Отменить удаление нельзя.'}
+              ? t('Копия останется в ~/.mem-editor/backups/ на ') +
+                (machine ? t('сервере.') : t('этом компьютере.')) +
+                t(' Если копию создать не удастся, файл останется на месте.')
+              : t('Файл будет удалён с диска без корзины и резервной копии. Отменить удаление нельзя.')}
           </p>
           {warning}
           <div className="actions">
             <button type="button" className="btn" disabled={busy} onClick={close}>
-              Отмена
+              {t('Отмена')}
             </button>
             <button type="button" className="btn danger" disabled={busy || searching} onClick={remove}>
               <Trash2 />
-              {busy ? 'Удаляем…' : 'Удалить'}
+              {busy ? t('Удаляем…') : t('Удалить')}
             </button>
           </div>
         </Modal>
       )}
       {dialog === 'new' && (
-        <Modal title="Новая заметка" close={close}>
+        <Modal title={t('Новая заметка')} close={close}>
           <form
             onSubmit={(e) => {
               e.preventDefault()
@@ -878,17 +976,17 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
             }}
           >
             <label>
-              Заголовок
+              {t('Заголовок')}
               <input
                 required
                 maxLength={70}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Например, правила для проекта"
+                placeholder={t('Например, правила для проекта')}
               />
             </label>
             <label>
-              Папка
+              {t('Папка')}
               <select value={destination} onChange={(e) => setDestination(e.target.value)}>
                 {destinations.map((s) => (
                   <option key={s}>{s}</option>
@@ -896,65 +994,93 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
               </select>
             </label>
             {destination.startsWith('claude/') && (
-              <p>Если запись нужна в индексе Claude, добавьте ссылку на неё в MEMORY.md проекта.</p>
+              <p>{t('Если запись нужна в индексе Claude, добавьте ссылку на неё в MEMORY.md проекта.')}</p>
             )}
             {warning}
             <div className="actions">
               <button className="btn primary" disabled={busy || !name.trim()}>
                 <FilePlus2 />
-                Создать черновик
+                {t('Создать черновик')}
               </button>
             </div>
           </form>
         </Modal>
       )}
       {dialog === 'discard' && (
-        <Modal title="Отменить правки?" close={close}>
-          <p>Несохранённые изменения будут потеряны.</p>
+        <Modal title={t('Отменить правки?')} close={close}>
+          <p>{t('Несохранённые изменения будут потеряны.')}</p>
           <div className="actions">
             <button className="btn" onClick={close}>
-              Продолжить правку
+              {t('Продолжить правку')}
             </button>
             <button className="btn danger" onClick={() => pending.current()}>
-              Отменить правки
+              {t('Отменить правки')}
             </button>
           </div>
         </Modal>
       )}
       {dialog === 'help' && (
-        <Modal title="Настройки и справка" close={close}>
-          <UpdateSettings updates={updates} quit={() => beforeClose.current(true)} busy={busy} />
-          <hr />
-          <label className="tray-pref">
-            <input type="checkbox" checked={trayOnClose} onChange={(e) => setCloseMode(e.target.checked)} />
-            Сворачивать в трей при закрытии окна
+        <Modal title={t('Настройки и справка')} close={close}>
+          <label className="language-choice">
+            {t('Язык интерфейса')}
+            <select value={language} onChange={(e) => setLanguage(e.target.value === 'en' ? 'en' : 'ru')}>
+              <option value="ru" lang="ru">
+                {'Русский'}
+              </option>
+              <option value="en" lang="en">
+                English
+              </option>
+            </select>
           </label>
+          <hr />
+          <UpdateSettings
+            updates={updates}
+            quit={() => beforeClose.current(true)}
+            restart={() => beforeClose.current(true, true)}
+            busy={busy}
+          />
+          <hr />
           <label className="tray-pref">
             <input
               type="checkbox"
               checked={trayOnMinimize}
               onChange={(e) => setMinimizeMode(e.target.checked)}
             />
-            Сворачивать в трей кнопкой «−»
+            {t('Сворачивать в трей кнопкой «−»')}
           </label>
           <p>
-            Ctrl+Shift+M скрывает окно. Нажмите на значок Mem Editor в трее или запустите программу ещё раз,
-            чтобы вернуться к работе.
+            {t(
+              'Ctrl+Shift+M скрывает окно. Нажмите на значок Mem Editor в трее или запустите программу ещё раз, чтобы вернуться к работе.',
+            )}
           </p>
-          {!updates.ready && (
-            <button className="btn" onClick={() => beforeClose.current(true)}>
-              <Power />
-              Выйти из приложения
+          <div className="window-actions">
+            <button
+              className="btn"
+              onClick={() => {
+                close()
+                void minimizeToTray()
+              }}
+            >
+              <ArrowDownToLine />
+              {t('Свернуть в трей')}
             </button>
-          )}
+            {!updates.ready && (
+              <button className="btn" onClick={() => beforeClose.current(true)}>
+                <Power />
+                {t('Выйти из приложения')}
+              </button>
+            )}
+          </div>
           <hr />
           <p>
-            Поиск работает по заголовкам, путям и содержимому Markdown в выбранном разделе. Для поиска по
-            всему компьютеру выберите «Все записи».
+            {t(
+              'Поиск работает по заголовкам, путям и содержимому Markdown в выбранном разделе. Для поиска по всему компьютеру выберите «Все записи».',
+            )}
           </p>
           <p>
-            Сводки и реестры могут обновляться агентом. Для новых правил создайте заметку через «+». Копии
-            сохраняются на выбранном компьютере, только если поставить флажок перед операцией.
+            {t(
+              'Сводки и реестры могут обновляться агентом. Для новых правил создайте заметку через «+». Копии сохраняются на выбранном компьютере, только если поставить флажок перед операцией.',
+            )}
           </p>
           {library.roots &&
             Object.entries(library.roots).map(([id, path]) => (
@@ -966,29 +1092,62 @@ export function App({ api, start }: { api: StorageApi; start?: Start }) {
             ))}
           <div className="shortcuts">
             <span>
-              По памяти <kbd>Ctrl K</kbd>
+              {t('По памяти')} <kbd>Ctrl K</kbd>
             </span>
             <span>
-              В тексте <kbd>Ctrl F</kbd>
+              {t('В тексте')} <kbd>Ctrl F</kbd>
             </span>
             <span>
-              Сохранить <kbd>Ctrl S</kbd>
+              {t('Сохранить')} <kbd>Ctrl S</kbd>
             </span>
             <span>
-              Отмена <kbd>Esc</kbd>
+              {t('Отмена')} <kbd>Esc</kbd>
             </span>
           </div>
         </Modal>
       )}
+      {closePrompt && (
+        <Modal title={t('Закрыть Mem Editor?')} close={() => setClosePrompt(false)}>
+          <p>
+            {t(
+              'В трее редактор останется запущенным. Открытая заметка и несохранённые правки сохранятся в окне.',
+            )}
+          </p>
+          {updates.ready && <p>{t('При выходе установится загруженное обновление.')}</p>}
+          <div className="close-actions">
+            <button
+              className="btn"
+              disabled={busy || updates.installing}
+              onClick={() => beforeClose.current(true)}
+            >
+              <Power />
+              {t('Выйти')}
+            </button>
+            <button
+              className="btn primary"
+              data-default-action
+              onClick={() => {
+                setClosePrompt(false)
+                void minimizeToTray()
+              }}
+            >
+              <ArrowDownToLine />
+              {t('Свернуть в трей')}
+            </button>
+          </div>
+        </Modal>
+      )}
       {updates.installing && (
-        <Modal title="Обновление Mem Editor" close={() => {}}>
-          <p>Устанавливаем версию {updates.status.version}…</p>
+        <Modal title={t('Обновление Mem Editor')} close={() => {}}>
+          <p>
+            {t('Устанавливаем версию')} {updates.status.version}…
+          </p>
         </Modal>
       )}
       {dialog === 'warnings' && (
-        <Modal title="Пропущенные файлы" close={close}>
+        <Modal title={t('Пропущенные файлы')} close={close}>
           {library.warnings.map((w, i) => (
-            <p key={i}>{w}</p>
+            <p key={i}>{localError(w)}</p>
           ))}
         </Modal>
       )}

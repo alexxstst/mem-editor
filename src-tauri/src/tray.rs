@@ -81,6 +81,25 @@ pub fn restore(app: &AppHandle) {
     }
 }
 
+struct TrayLabels {
+    open: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+}
+
+#[tauri::command]
+pub fn set_tray_language(app: AppHandle, english: bool) -> Result<(), String> {
+    let Some(items) = app.try_state::<TrayLabels>() else {
+        return Ok(());
+    };
+    let (open, quit) = if english {
+        ("Show Mem Editor", "Quit")
+    } else {
+        ("Показать Mem Editor", "Выйти")
+    };
+    items.open.set_text(open).map_err(|e| e.to_string())?;
+    items.quit.set_text(quit).map_err(|e| e.to_string())
+}
+
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     app.manage(MinimizeToTray(AtomicBool::new(true)));
     let open = MenuItem::with_id(app, "tray-open", "Показать Mem Editor", true, None::<&str>)?;
@@ -119,6 +138,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             _ => {}
         })
         .build(app)?;
+    app.manage(TrayLabels { open, quit });
     watch_minimize(app)
 }
 
